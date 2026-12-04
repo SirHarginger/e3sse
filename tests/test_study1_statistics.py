@@ -304,3 +304,81 @@ def test_npz_write_is_reproducible_and_never_replaced(tmp_path):
     with pytest.raises(FileExistsError):
         write_npz_once(tmp_path / "s.npz", {"a": np.arange(4)})
     assert list(tmp_path.iterdir()) == [tmp_path / "s.npz"]
+
+
+def _hop_stats(n, *, li, host):
+    """Per-frame (sxy, sxx, syy) for the all, Li and host sets; all = Li + host exactly."""
+
+    stats = np.zeros((1, n, 3, 3))
+    for s, (sxy, sxx) in ((1, li), (2, host)):
+        stats[0, :, s] = (sxy, sxx, sxy)
+    stats[0, :, 0] = stats[0, :, 1] + stats[0, :, 2]
+    return stats
+
+
+def test_li_scale_undefined_with_zero_denominator_never_enters_the_li_host_gap(tmp_path):
+    """Production regression (fixed in 2436219): two primary hops had a valid all-atom
+    estimate but Li DFT forces that were exactly zero, so the Li component had
+    n_informative_components = 0, denominator_sxx = 0.0 and an undefined s_hat.
+    Support is counted over all atoms (frozen rule), so that Li row is still
+    ``estimated``; model_summary must skip its Li-host gap instead of subtracting None,
+    and must not impute anything in its place."""
+
+    from e3sse.softening import study1_tables as st
+
+    n = 12
+    degenerate = _hop_stats(n, li=(0.0, 0.0), host=(1.6, 2.0))  # Li forces exactly zero
+    regular = _hop_stats(n, li=(0.7, 1.0), host=(1.8, 2.0))
+    counts = {"h-degenerate": [[4, 9], [1, 0], [3, 9]],  # (n_atoms, n_informative)
+              "h-regular": [[4, 12], [1, 3], [3, 9]]}
+    rows = []
+    for hop, stats in (("h-degenerate", degenerate), ("h-regular", regular)):
+        context = {"models": ["a"], "set_stats": stats,
+                   "set_counts": np.tile(np.array(counts[hop]), (n, 1, 1)),
+                   "success": np.ones((1, n), bool), "material_code": np.zeros(n, np.int64)}
+        payload = {**_estimate_payload(list(range(n))), "target_hop_id": hop,
+                   "component_sets": ["all", "Li", "host"]}
+        rows += [{**row, "model_group": "A"} for row in sa.estimate_unit(payload, context)]
+    by = {(r["target_hop_id"], r["component_set"]): r for r in rows}
+
+    # The whole-hop (all-atom) estimator is unaffected and fully defined.
+    whole = by["h-degenerate", "all"]
+    assert whole["status"] == "estimated" and whole["s_hat"] == pytest.approx(0.8)
+    assert whole["bootstrap_status"] == "complete"
+    assert whole["ci_low"] == pytest.approx(0.8) and whole["ci_high"] == pytest.approx(0.8)
+    # The Li-only component is legitimately undefined (Eq. 17 with sxx = 0), not zero.
+    li = by["h-degenerate", "Li"]
+    assert li["status"] == "estimated" and li["unsupported_reasons"] == []
+    assert li["n_informative_components"] == 0 and li["n_support_informative_components"] == 108
+    assert li["denominator_sxx"] == 0.0
+    assert li["s_hat"] is None and li["residual_fraction"] is None
+    assert li["ci_low"] is None and li["ci_high"] is None
+    assert li["bootstrap_status"] == "zero_denominator_resample"
+    assert by["h-degenerate", "host"]["s_hat"] == pytest.approx(0.8)
+    snapshot = json.dumps(rows, sort_keys=True)
+
+    common = {"primary": ["h-degenerate", "h-regular"], "tm_hubbard_u_secondary": [],
+              sa.F_BLOCK_SENSITIVITY: ["h-degenerate", "h-regular"]}
+    summary = st.model_summary(rows, ["a"], {"a": "A"}, {"h-degenerate", "h-regular"}, common)
+
+    assert json.dumps(rows, sort_keys=True) == snapshot  # inputs untouched, nothing imputed
+    for population in ("primary", sa.F_BLOCK_SENSITIVITY):
+        (entry,) = (e for e in summary if e["population"] == population)
+        # s-bar keeps both hops: the all-atom estimate of the degenerate hop is valid.
+        assert entry["hops_estimated"] == 2 and entry["common_hops"] == 2
+        assert entry["s_bar"] == pytest.approx(np.median([0.8, 2.5 / 3.0]))
+        # Only the hop with both component scales defined forms a Li-host gap.
+        assert entry["hops_with_s_li_and_s_host"] == 1
+        assert entry["median_hop_s_li_minus_s_host"] == pytest.approx(0.7 - 0.9)
+        assert not any(isinstance(v, float) and not math.isfinite(v) for v in entry.values())
+    (secondary,) = (e for e in summary if e["population"] == "tm_hubbard_u_secondary")
+    assert secondary["hops_with_s_li_and_s_host"] == 0
+    assert secondary["median_hop_s_li_minus_s_host"] is None
+
+    # The undefined scale is written as an empty cell: no 0, nan or placeholder.
+    st.write_csv(tmp_path / "estimates.csv", rows, st.ESTIMATE_COLUMNS)
+    written = {(r["target_hop_id"], r["component_set"]): r
+               for r in st.read_csv(tmp_path / "estimates.csv")}
+    assert written["h-degenerate", "Li"]["s_hat"] == ""
+    assert written["h-degenerate", "Li"]["denominator_sxx"] == "0.0"
+    assert float(written["h-degenerate", "all"]["s_hat"]) == pytest.approx(0.8)

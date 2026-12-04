@@ -1,0 +1,72 @@
+{
+  "schema_version": "e3sse.production.analysis-amendment",
+  "amendment_id": "study1-li-host-gap-undefined-scale",
+  "classification": "post_freeze_implementation_amendment_analysis_only",
+  "parent_run": {
+    "run_id": "13cf34602c852a9070a7",
+    "git_commit": "1da9022a970135a2e98a0ee483b86ff9dcc38806",
+    "git_tree": "d61ba5db68572291f1f7b9b5eee04c8f576fe3e3",
+    "note": "The frozen scientific execution. Its run_identity.json and every completion record stay byte-identical; this amendment never claims to be this commit."
+  },
+  "inherited_stages": [
+    "runtime_audit",
+    "resource_profile",
+    "gate1_population_audit",
+    "descriptor_availability",
+    "development_population",
+    "bvse_reproduction",
+    "development_ml_neb",
+    "path_representation",
+    "preflight",
+    "freeze",
+    "weight_slice_ml_neb"
+  ],
+  "reexecuted_from": [
+    "estimate"
+  ],
+  "changed_paths": {
+    "src/e3sse/softening/study1_tables.py": {
+      "role": "analysis_reducer",
+      "git_blob": "7ee22b39da2a17b85f658b5bead8217e53a3875f"
+    },
+    "src/e3sse/production/amendment.py": {
+      "role": "orchestration_provenance",
+      "git_blob": "fc0d799059c60f4f2315c204b3b9002cb3f36270"
+    },
+    "src/e3sse/production/orchestrator.py": {
+      "role": "orchestration_provenance",
+      "git_blob": "1d8d9c289b0d0659244ac9b269ed8b8141110634"
+    },
+    "scripts/run_e3sse_production.py": {
+      "role": "orchestration_provenance",
+      "git_blob": "74ebefa824ce50d8520226c44f322bc1fea42848"
+    },
+    "tests/test_study1_statistics.py": {
+      "role": "test",
+      "git_blob": "49f16adcbb53fa593b73d9c667c894443ac1e276"
+    },
+    "tests/test_production_amendment.py": {
+      "role": "test",
+      "git_blob": "399fbeb17704b98a55d9abb61260cb3c64c20051"
+    },
+    "configs/amendments/study1-li-host-gap-undefined-scale.json": {
+      "role": "amendment_record",
+      "git_blob": null
+    }
+  },
+  "disclosure_check": "study1_li_host_undefined_scale",
+  "defect": {
+    "stage": "estimate",
+    "component": "src/e3sse/softening/study1_tables.py::model_summary (Study-1 reducer)",
+    "observed": "TypeError: unsupported operand type(s) for -: 'NoneType' and 'float' while forming li_s_hat - host_s_hat",
+    "condition": "A primary target hop had a valid all-atom estimate, but its Li component had n_informative_components = 0 and denominator_sxx = 0.0, so the Eq. 17 Li scale is undefined (s_hat = None). Support is counted over all atoms of the estimate's frames (frozen rule), so that Li row is status 'estimated'. The 1da9022 reducer formed a Li-host gap for every pair of 'estimated' rows."
+  },
+  "change": "model_summary forms a per-hop Li-host gap only when both component-specific s_hat values are defined. No estimator, support rule, bootstrap, inference identity, stage runner, frozen protocol content or data changes.",
+  "omission_rule": {
+    "criterion": "Omit the Li-host pair of a primary target hop when the Li (or host) component Eq. 17 denominator, denominator_sxx = sum of squared DFT force components of that component set, is exactly 0.0.",
+    "nature": "mathematical non-definability of the component scale (0/0); not a performance-based exclusion",
+    "model_dependence": "none: the criterion uses DFT forces only, so the same hops are omitted for every model (verified at execution; the disclosure fails closed otherwise)",
+    "imputation": "none: the undefined scale stays empty and the pair is omitted"
+  },
+  "scientific_disclosure": "Post-freeze implementation amendment. The frozen reducer crashed on Li components whose Eq. 17 scale is mathematically undefined because denominator_sxx == 0. The amended reducer omits those Li-host pairs from median_hop_s_li_minus_s_host and hops_with_s_li_and_s_host; the number of omitted pairs, their hop IDs and the per-model counts are computed from the saved tables at execution and published as the estimate stage output 'amendment_disclosure'. No other reported quantity is affected: s-bar, s-bar on common hops, the common-hop population, pooled global scales and H3 use only all-atom rows or pooled rows. The frozen run produced no summary, so no earlier value is replaced. Known limitations, disclosed not fixed: undefined component rows keep status 'estimated' with an empty s_hat (estimate_status_counts counts them as estimated); the element-host paper table reports the median gap without the number of pairs it uses; a component with small but nonzero denominator still forms a gap."
+}

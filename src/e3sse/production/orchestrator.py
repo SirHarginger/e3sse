@@ -20,6 +20,11 @@ Semantics:
   stage definition, the dependency records and every output digest.  A stale or
   corrupt record is refused (``StaleStageError``), never overwritten.  Without
   ``--resume`` an existing run directory is refused (create-new semantics).
+* ``--analysis-amendment`` executes a reviewed post-freeze amendment
+  (``e3sse.production.amendment``) in the parent run directory.  The parent's
+  ``run_identity.json`` and completion records stay untouched; declared inherited
+  stages are reused after full verification; every new completion record names the
+  parent run and the distinct amendment execution.
 * Scientific computation happens only in child commands, which carry their own
   shard-level resume (``e3sse.execution``) and outcome seals.  The orchestrator
   enforces stage-level outcome boundaries: a stage that reads an outcome runs only
@@ -49,6 +54,7 @@ from typing import Any
 from e3sse.execution.resource_planning import GIB
 from e3sse.execution.sharded_execution import ArtifactExistsError, publish_json_once
 from e3sse.execution.thread_control import THREAD_ENVIRONMENT_VARIABLES
+from e3sse.production import amendment as amendments
 from e3sse.production import preflight as checks
 from e3sse.production.model_runtimes import (
     ModelRuntime,
@@ -188,6 +194,9 @@ class RunContext:
     project_python: Path
     max_cpus: int | None = None
     max_memory_gib: float | None = None
+    # Set only for an amended execution: run_id is then the amendment execution ID and
+    # the run directory is the parent's.
+    amendment: amendments.Amendment | None = None
     resume: bool = False
     dry_run: bool = False
     progress: Callable[[str], None] = lambda message: print(message, file=sys.stderr)
@@ -195,7 +204,7 @@ class RunContext:
 
     @property
     def run_dir(self) -> Path:
-        return self.run_root / self.run_id
+        return self.run_root / (self.amendment.parent_run_id if self.amendment else self.run_id)
 
     def stage_dir(self, stage: str) -> Path:
         return self.run_dir / stage
@@ -332,7 +341,8 @@ class RunContext:
 def load_context(repository: Path, config_path: Path, *, adapters: Mapping[str, Any],
                  max_cpus: int | None = None, max_memory_gib: float | None = None,
                  resume: bool = False, dry_run: bool = False,
-                 project_python: Path | None = None) -> RunContext:
+                 project_python: Path | None = None,
+                 amendment_path: Path | None = None) -> RunContext:
     from e3sse.barriers.ml_neb import settings_from_protocol
 
     config_path = Path(config_path).resolve()
@@ -359,6 +369,10 @@ def load_context(repository: Path, config_path: Path, *, adapters: Mapping[str, 
         project_environment_sha256=project_environment_sha256(),
     )
     runtimes = model_runtimes(freeze_config, Path(config["runtime"]["model_runtime_root"]))
+    run_root = outputs_root / config["output"]["production_subdirectory"]
+    amendment = None if amendment_path is None else amendments.prepare(
+        repository, amendment_path, git=git, live_identity=identity, graph=graph,
+        run_root=run_root)
     return RunContext(
         repository=repository, config_path=config_path, config=config, graph=graph,
         active_protocol_path=paths["active_protocol_config"], active_protocol=active,
@@ -366,12 +380,13 @@ def load_context(repository: Path, config_path: Path, *, adapters: Mapping[str, 
         study1_config_path=paths["study1_config"], server_config_path=paths["server_config"],
         server_config=server, data_root=data_root, outputs_root=outputs_root,
         evidence_root=outputs_root,
-        run_root=outputs_root / config["output"]["production_subdirectory"],
-        git=git, scientific_identity=identity, run_id=run_id(identity),
+        run_root=run_root, git=git, scientific_identity=identity,
+        run_id=amendment.execution_id if amendment else run_id(identity),
         policy=ResourcePolicy.from_config(config["resource_policy"]), runtimes=runtimes,
         models=frozen_models(freeze_config),
         project_python=Path(project_python or sys.executable),
-        max_cpus=max_cpus, max_memory_gib=max_memory_gib, resume=resume, dry_run=dry_run,
+        max_cpus=max_cpus, max_memory_gib=max_memory_gib, amendment=amendment,
+        resume=resume, dry_run=dry_run,
     )
 
 
@@ -399,8 +414,7 @@ def verified_completion(ctx: RunContext, stage: ProductionStage) -> dict[str, An
     if not isinstance(record, dict) or not isinstance(record.get("outputs"), dict) or \
             not isinstance(record.get("dependency_completion_sha256"), dict):
         raise StaleStageError(f"malformed completion record {path}")
-    if record.get("schema_version") != COMPLETION_SCHEMA or record.get("run_id") != ctx.run_id:
-        raise StaleStageError(f"{path} belongs to another run")
+    _verify_completion_identity(ctx, stage, path, record)
     if record.get("stage_definition_sha256") != _stage_definition_sha(stage):
         raise StaleStageError(f"{path}: the stage definition changed since completion")
     for dependency in stage.depends_on:
@@ -419,10 +433,43 @@ def verified_completion(ctx: RunContext, stage: ProductionStage) -> dict[str, An
     return record
 
 
+def _verify_completion_identity(ctx: RunContext, stage: ProductionStage, path: Path,
+                                record: Mapping[str, Any]) -> None:
+    """Whose record this is: this run, the parent of an amendment, or this amendment."""
+
+    schema, amendment = record.get("schema_version"), ctx.amendment
+    if amendment is None:
+        if schema == amendments.AMENDED_COMPLETION_SCHEMA:
+            raise StaleStageError(f"{path} was written by amendment execution "
+                                  f"{record.get('amendment_execution_id')}; resume it with "
+                                  "--analysis-amendment")
+        if schema != COMPLETION_SCHEMA or record.get("run_id") != ctx.run_id:
+            raise StaleStageError(f"{path} belongs to another run")
+    elif stage.name in amendment.inherited:
+        if schema != COMPLETION_SCHEMA or record.get("run_id") != amendment.parent_run_id:
+            raise StaleStageError(f"{path}: inherited stage {stage.name} has no original "
+                                  f"completion record of parent run {amendment.parent_run_id}")
+    elif schema == COMPLETION_SCHEMA:
+        raise StaleStageError(f"{path} was completed by the frozen run, but amendment "
+                              f"{amendment.amendment_id} re-executes {stage.name}")
+    elif schema != amendments.AMENDED_COMPLETION_SCHEMA or \
+            record.get("amendment") != amendment.tag():
+        raise StaleStageError(f"{path} belongs to another amendment execution "
+                              f"({record.get('amendment_execution_id')}, not {ctx.run_id})")
+
+
 def publish_completion(ctx: RunContext, stage: ProductionStage, result: StageResult) -> Path:
+    if ctx.amendment is None:
+        identity: dict[str, Any] = {"schema_version": COMPLETION_SCHEMA, "run_id": ctx.run_id}
+    else:
+        identity = {"schema_version": amendments.AMENDED_COMPLETION_SCHEMA,
+                    "parent_run_id": ctx.amendment.parent_run_id,
+                    "amendment_execution_id": ctx.amendment.execution_id,
+                    "amendment": ctx.amendment.tag(),
+                    "dependency_provenance": {dep: ctx.amendment.provenance(dep)
+                                              for dep in stage.depends_on}}
     record = {
-        "schema_version": COMPLETION_SCHEMA,
-        "run_id": ctx.run_id,
+        **identity,
         "stage": stage.name,
         "public_name": stage.public_name,
         "stage_definition_sha256": _stage_definition_sha(stage),
@@ -973,6 +1020,15 @@ class EstimateAdapter(StageAdapter):
         analysis = self._analysis_dir(output)
         result.outputs["study1_analysis_manifest"] = output_record(
             analysis / "study1_analysis_manifest.json")
+        check = ctx.amendment.record.get("disclosure_check") if ctx.amendment else None
+        if check is not None:
+            try:
+                disclosure = amendments.DISCLOSURE_CHECKS[check](analysis)
+            except amendments.AmendmentError as exc:
+                raise StageBlocked(VALIDATION_FAILURE, f"amendment disclosure: {exc}") from exc
+            path = ctx.stage_dir(stage.name) / f"amendment_disclosure-{ctx.run_id}.json"
+            publish_or_verify(path, {**disclosure, **ctx.amendment.tag()}, root=ctx.run_dir)
+            result.outputs["amendment_disclosure"] = output_record(path)
         self._figures(ctx, stage, analysis, config_path, env, result)
         return result
 
@@ -1152,6 +1208,9 @@ def _run_lock(run_dir: Path) -> Iterator[None]:
 
 
 def _bind_run(ctx: RunContext) -> None:
+    if ctx.amendment is not None:
+        _bind_amendment(ctx)
+        return
     path = ctx.run_dir / "run_identity.json"
     record = {"run_id": ctx.run_id, "scientific_identity": ctx.scientific_identity}
     if path.exists():
@@ -1161,6 +1220,34 @@ def _bind_run(ctx: RunContext) -> None:
             raise StaleStageError(f"{path} records a different scientific identity")
         return
     publish_json_once(path, record, root=ctx.run_dir)
+
+
+def _bind_amendment(ctx: RunContext) -> None:
+    """Parent untouched, amendment binding create-once, every inherited stage verified."""
+
+    amendment = ctx.amendment
+    assert amendment is not None
+    if not ctx.resume:
+        raise ArtifactExistsError(f"an amendment executes inside the existing parent run "
+                                  f"{ctx.run_dir}; use --resume")
+    parent = amendment.binding["parent_run"]
+    if file_sha256(ctx.run_dir / "run_identity.json") != parent["run_identity_sha256"]:
+        raise StaleStageError("parent run_identity.json changed since the amendment was loaded")
+    for name in sorted(amendment.inherited):
+        path = completion_path(ctx, name)
+        if not path.is_file() or verified_completion(ctx, ctx.graph.stages[name]) is None:
+            raise StaleStageError(f"inherited stage {name} lacks a verified original record")
+        if file_sha256(path) != amendment.binding["inherited_completion_sha256"][name]:
+            raise StaleStageError(f"{path} changed since the amendment was loaded")
+    publish_or_verify(amendment.binding_path(ctx.run_dir), amendment.binding, root=ctx.run_dir)
+    evidence = amendment.evidence_path(ctx.run_dir)
+    if not evidence.exists():  # a snapshot of the defect, taken once; never identity
+        publish_json_once(evidence, {
+            "amendment_execution_id": amendment.execution_id,
+            "parent_run_id": amendment.parent_run_id,
+            "failed_reexecuted_stages_in_parent_invocations": amendments.defect_evidence(
+                ctx.run_dir, amendment.parent_run_id, set(amendment.reexecuted)),
+            "snapshot_at_utc": _utc()}, root=ctx.run_dir)
 
 
 def _require_permitted(ctx: RunContext, stage: ProductionStage) -> None:
@@ -1199,6 +1286,7 @@ def execute(ctx: RunContext, requested: str, adapters: Mapping[str, StageAdapter
                 host = {"unobservable": str(exc)}
             invocation = {
                 "schema_version": INVOCATION_SCHEMA, "run_id": ctx.run_id,
+                "amendment": None if ctx.amendment is None else ctx.amendment.tag(),
                 "requested_stage": requested, "resume": ctx.resume, "started_at_utc": started,
                 "finished_at_utc": _utc(),
                 "operational": operational_identity(host=host,
@@ -1221,6 +1309,10 @@ def _execute_stage(ctx: RunContext, stage: ProductionStage, adapter: StageAdapte
         assert record is not None
         return StageResult(stage.name, REUSED, "completion record verified",
                            outputs=record["outputs"])
+    if ctx.amendment is not None and stage.name in ctx.amendment.inherited:
+        # Unreachable after _bind_amendment; an inherited stage is never recomputed.
+        return StageResult(stage.name, VALIDATION_FAILURE,
+                           "inherited stage has no original completion record")
     try:
         _require_permitted(ctx, stage)
         result = adapter.run(ctx, stage)
@@ -1280,12 +1372,24 @@ def dry_run_plan(ctx: RunContext, requested: str, adapters: Mapping[str, StageAd
             commands = adapters[stage.adapter].plan(ctx, stage)
         except StageBlocked as blocked:
             commands = [f"BLOCKED: {blocked.detail}"]
-        stages.append({**stage.as_json(), "state": state,
+        provenance = None
+        if ctx.amendment is not None:
+            provenance = ctx.amendment.provenance(name)
+            if provenance == "amended" and state == "pending":
+                provenance = "pending_amended"
+        stages.append({**stage.as_json(), "state": state, "provenance": provenance,
                        "output_directory": str(ctx.stage_dir(name)), "commands": commands})
     preflight_checks = checks.summarize(collect_preflight(ctx, rehash_datasets=False))
     return {
         "classification": "production_dry_run_no_outcome_no_computation",
         "run_id": ctx.run_id,
+        "amendment": None if ctx.amendment is None else {
+            **ctx.amendment.tag(), "binding_path": str(ctx.amendment.binding_path(ctx.run_dir)),
+            "binding_exists": ctx.amendment.binding_path(ctx.run_dir).is_file(),
+            "inherited_stages": sorted(ctx.amendment.inherited),
+            "reexecuted_stages": sorted(ctx.amendment.reexecuted),
+            "defect_evidence": amendments.defect_evidence(
+                ctx.run_dir, ctx.amendment.parent_run_id, set(ctx.amendment.reexecuted))},
         "run_directory": str(ctx.run_dir),
         "run_directory_exists": ctx.run_dir.exists(),
         "requested_stage": requested,

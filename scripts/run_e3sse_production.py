@@ -50,11 +50,15 @@ def main(argv: list[str] | None = None) -> int:
                         help="use at most this many of the schedulable CPUs")
     parser.add_argument("--max-memory-gib", type=float, default=None,
                         help="treat at most this much memory as available")
+    parser.add_argument("--analysis-amendment", type=Path, default=None,
+                        help="a reviewed configs/amendments/<id>.json: execute it inside its "
+                             "parent run, reusing only the declared inherited stages")
     args = parser.parse_args(argv)
     try:
         ctx = load_context(REPOSITORY, args.config, adapters=DEFAULT_ADAPTERS,
                            max_cpus=args.max_cpus, max_memory_gib=args.max_memory_gib,
-                           resume=args.resume, dry_run=args.dry_run)
+                           resume=args.resume, dry_run=args.dry_run,
+                           amendment_path=args.analysis_amendment)
         if args.dry_run:
             plan = dry_run_plan(ctx, args.stage, DEFAULT_ADAPTERS)
             print(json.dumps(plan, indent=2, sort_keys=True, default=str))
@@ -64,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"production run refused: {exc}", file=sys.stderr)
         return 1
     summary = [{"stage": r.stage, "outcome": r.outcome, "detail": r.detail} for r in results]
-    print(json.dumps({"run_id": ctx.run_id, "run_directory": str(ctx.run_dir),
+    print(json.dumps({"run_id": ctx.run_id,
+                      "parent_run_id": ctx.amendment.parent_run_id if ctx.amendment else None,
+                      "run_directory": str(ctx.run_dir),
                       "stages": summary}, indent=2))
     return exit_code(results)
 
