@@ -31,11 +31,11 @@
     },
     "src/e3sse/production/amendment.py": {
       "role": "orchestration_provenance",
-      "git_blob": "fc0d799059c60f4f2315c204b3b9002cb3f36270"
+      "git_blob": "76228dcf909291e67589de7512b9c940ab564057"
     },
     "src/e3sse/production/orchestrator.py": {
       "role": "orchestration_provenance",
-      "git_blob": "1d8d9c289b0d0659244ac9b269ed8b8141110634"
+      "git_blob": "5765533f7c0882bd2c6aa134b87a7d1edb0ddd3f"
     },
     "scripts/run_e3sse_production.py": {
       "role": "orchestration_provenance",
@@ -47,7 +47,7 @@
     },
     "tests/test_production_amendment.py": {
       "role": "test",
-      "git_blob": "399fbeb17704b98a55d9abb61260cb3c64c20051"
+      "git_blob": "1ecf175a06ef50690f52e7554b73db8b097003a5"
     },
     "configs/amendments/study1-li-host-gap-undefined-scale.json": {
       "role": "amendment_record",
@@ -55,6 +55,43 @@
     }
   },
   "disclosure_check": "study1_li_host_undefined_scale",
+  "project_environment": {
+    "parent_sha256": "2975454feae2c2b26998a46838a8dbb3a3cc543f7bf2885b6a7146dfac1a6525",
+    "executor_sha256": "850dd269abd6fe9b3a37378e88b14da06c8856c9b293269fa13fd61e896eb141",
+    "executor_python": "3.14.4",
+    "executor_distributions": [
+      "ase==3.29.0",
+      "contourpy==1.4.0",
+      "cycler==0.12.1",
+      "e3sse==0.1.0",
+      "fonttools==4.69.1",
+      "iniconfig==2.3.1",
+      "kiwisolver==1.5.1",
+      "matplotlib==3.11.2",
+      "numpy==2.5.3",
+      "packaging==26.4",
+      "pandas==3.1.1",
+      "pillow==13.0.0",
+      "pip==26.2.1",
+      "pluggy==1.7.0",
+      "pygments==2.21.0",
+      "pyparsing==3.3.3",
+      "pytest==9.2.0",
+      "python-dateutil==4.0.0",
+      "pyyaml==6.0.4",
+      "ruff==0.17.6",
+      "scipy==1.18.1",
+      "seaborn==0.13.2",
+      "typing_extensions==4.16.0",
+      "tzdata==2026.6"
+    ],
+    "reason": "The server project .venv was rebuilt by uv sync on 2026-11-30 (core packages 09:36:23Z, development extras 10:02:20Z), after the parent run's last orchestrator invocation (2026-11-30T08:21:52Z). uv sync removed and replaced packages, and earlier versions of several are not in the uv cache, so the parent's package list cannot be restored: a search of 4,423,680 combinations of every cached version found none hashing to the parent value. The executor is a dedicated environment (~/.venvs/e3sse-project-13cf-amendment, Python 3.14.4, the unchanged interpreter) whose runtime-recorded dependencies equal those the parent's DFT reference inference recorded (ase 3.29.0, numpy 2.5.3; dgl, e3nn, pymatgen, torch and torch_geometric absent), so the stored reference statistics are reused under their own identity check; the other packages are those of the rebuilt .venv, plus typing_extensions 4.16.0 required by them. Every inherited stage ran in the parent environment, which each parent invocation verified; only the re-executed stages run in this one.",
+    "invariance_reference": {
+      "analysis_fingerprint_prefix": "bee7a3af94f76a57",
+      "environment_changed_at_utc": "2026-11-30T09:36:23Z",
+      "note": "The parent run's crashed estimate stage computed all 3,624 Study-1 statistics units in the parent environment (last units finished 2026-11-30T08:50:52Z) before the reducer failed. The estimate stage verifies that every unit of the analysis it uses (named in the disclosure as amended_analysis) is identical to these, and fails otherwise. If that analysis is the completed b288a1b9f1c298c3 (same analysis code), its units and tables were produced at eadaa62 in the rebuilt .venv (7f829fa05d5b0cc55bb93361b2b1e2ece816d403d4867010c0027d368a72ad9e, numpy 2.5.5) on 2026-11-30T10:30-10:51Z; the Li-host disclosure re-derives the summary's Li-host pair counts and medians from its estimates table."
+    }
+  },
   "defect": {
     "stage": "estimate",
     "component": "src/e3sse/softening/study1_tables.py::model_summary (Study-1 reducer)",
@@ -68,5 +105,5 @@
     "model_dependence": "none: the criterion uses DFT forces only, so the same hops are omitted for every model (verified at execution; the disclosure fails closed otherwise)",
     "imputation": "none: the undefined scale stays empty and the pair is omitted"
   },
-  "scientific_disclosure": "Post-freeze implementation amendment. The frozen reducer crashed on Li components whose Eq. 17 scale is mathematically undefined because denominator_sxx == 0. The amended reducer omits those Li-host pairs from median_hop_s_li_minus_s_host and hops_with_s_li_and_s_host; the number of omitted pairs, their hop IDs and the per-model counts are computed from the saved tables at execution and published as the estimate stage output 'amendment_disclosure'. No other reported quantity is affected: s-bar, s-bar on common hops, the common-hop population, pooled global scales and H3 use only all-atom rows or pooled rows. The frozen run produced no summary, so no earlier value is replaced. Known limitations, disclosed not fixed: undefined component rows keep status 'estimated' with an empty s_hat (estimate_status_counts counts them as estimated); the element-host paper table reports the median gap without the number of pairs it uses; a component with small but nonzero denominator still forms a gap."
+  "scientific_disclosure": "Post-freeze implementation amendment. The frozen reducer crashed on Li components whose Eq. 17 scale is mathematically undefined because denominator_sxx == 0. The amended reducer omits those Li-host pairs from median_hop_s_li_minus_s_host and hops_with_s_li_and_s_host; the number of omitted pairs, their hop IDs and the per-model counts are computed from the saved tables at execution and published as the estimate stage output 'amendment_disclosure'. No other reported quantity is affected: s-bar, s-bar on common hops, the common-hop population, pooled global scales and H3 use only all-atom rows or pooled rows. The frozen run produced no summary, so no earlier value is replaced. Known limitations, disclosed not fixed: undefined component rows keep status 'estimated' with an empty s_hat (estimate_status_counts counts them as estimated); the element-host paper table reports the median gap without the number of pairs it uses; a component with small but nonzero denominator still forms a gap. Project environment: the re-executed stages ran in a declared, recorded project environment (project_environment), because the parent's was rebuilt and cannot be restored; the estimate stage verified that every Study-1 statistics unit (point estimate, bootstrap interval, status) is identical to the unit computed in the parent environment, and the count is published in 'amendment_disclosure'."
 }

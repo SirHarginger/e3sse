@@ -301,8 +301,8 @@ def test_non_code_identity_drift_is_refused(tmp_path, fake_freeze):
     registry = u.config.parent / "figure_registry.json"
     os.chmod(registry, 0o644)
     registry.write_text(registry.read_text() + "\n")
-    with pytest.raises(am.AmendmentError, match="outside the code components: "
-                                                r"\['bound_file_sha256'\]"):
+    with pytest.raises(am.AmendmentError, match="outside the amended components "
+                                                r".*: \['bound_file_sha256'\]"):
         u.context(u.amended_adapters, amendment=record, resume=True)
 
 
@@ -488,3 +488,205 @@ def test_unknown_disclosure_check_is_refused_at_load(tmp_path, fake_freeze):
     record = u.amend(disclosure_check="not_a_check")
     with pytest.raises(am.AmendmentError, match="disclosure_check must be null or one of"):
         u.context(u.amended_adapters, amendment=record, resume=True)
+
+
+# ------------------------------------------------------------ declared environment
+
+
+def _environment(u: Universe, live: str | None = None, **overrides) -> dict:
+    stored = json.loads((u.run_dir / "run_identity.json").read_text())
+    names = ["e3sse==0.1.0", "numpy==9.9.9"]
+    block = {"parent_sha256": stored["scientific_identity"]["project_environment_sha256"],
+             "executor_sha256": am.environment_sha256("3.99.0", names),
+             "executor_python": "3.99.0", "executor_distributions": names,
+             "reason": "synthetic rebuild",
+             "invariance_reference": {"analysis_fingerprint_prefix": "a" * 16,
+                                      "environment_changed_at_utc": "2026-11-30T09:36:23Z"}}
+    block.update(overrides)
+    return block
+
+
+def _live_environment(monkeypatch, value: str) -> None:
+    monkeypatch.setattr(orchestrator, "project_environment_sha256", lambda: value)
+
+
+def test_declared_project_environment_change_is_bound_and_others_still_fail_closed(
+        tmp_path, fake_freeze, monkeypatch):
+    u = Universe(tmp_path)
+    before = u.snapshot()
+    block = _environment(u)
+    _live_environment(monkeypatch, block["executor_sha256"])
+    # Undeclared: the environment is a non-code component and is refused.
+    with pytest.raises(am.AmendmentError, match=r": \['project_environment_sha256'\]"):
+        u.context(u.amended_adapters, amendment=u.amend(), resume=True)
+
+    record = u.amend(project_environment=block)
+    ctx = u.context(u.amended_adapters, amendment=record, resume=True)
+    results = execute(ctx, "all", u.amended_adapters)
+    assert all(_outcomes(results)[name] == REUSED for name in INHERITED)
+    assert u.calls[len(u.parent_calls):] == ["estimate", "pilot"]
+    assert u.snapshot() == before
+    binding = json.loads(ctx.amendment.binding_path(u.run_dir).read_text())
+    assert binding["identity_components_amended"] == [
+        "git_commit", "git_tree", "project_environment_sha256"]
+    assert "project_environment_sha256" not in binding["identity_components_equal_to_parent"]
+    assert binding["amendment_record"]["project_environment"] == block
+    assert binding["executor_scientific_identity"]["project_environment_sha256"] == \
+        block["executor_sha256"]
+
+    # Declared environment, but another non-code component drifts: still refused.
+    registry = u.config.parent / "figure_registry.json"
+    os.chmod(registry, 0o644)
+    registry.write_text(registry.read_text() + "\n")
+    with pytest.raises(am.AmendmentError, match=r": \['bound_file_sha256'\]"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+
+
+def test_declared_environment_must_match_parent_live_and_its_own_list(
+        tmp_path, fake_freeze, monkeypatch):
+    u = Universe(tmp_path)
+    block = _environment(u)
+    _live_environment(monkeypatch, block["executor_sha256"])
+    record = u.amend(project_environment={**block, "parent_sha256": "0" * 64})
+    with pytest.raises(am.AmendmentError, match="is not the parent run's"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+
+    _live_environment(monkeypatch, "f" * 64)
+    record = u.amend(project_environment=block)
+    with pytest.raises(am.AmendmentError, match="is not the declared executor environment"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+
+    _live_environment(monkeypatch, block["executor_sha256"])
+    lying = {**block, "executor_distributions": ["e3sse==0.1.0", "numpy==1.0.0"]}
+    with pytest.raises(am.AmendmentError, match="do not hash to executor_sha256"):
+        u.context(u.amended_adapters, amendment=u.amend(project_environment=lying),
+                  resume=True)
+    with pytest.raises(am.AmendmentError, match="invariance_reference needs"):
+        u.context(u.amended_adapters, resume=True, amendment=u.amend(
+            project_environment={**block, "invariance_reference": {}}))
+
+
+def _units(root: Path, results: dict[str, dict], *, inputs="inputs", mtime=None) -> Path:
+    from e3sse.production.run_identity import canonical_sha256
+
+    units = root / "units"
+    (units / "shards").mkdir(parents=True, exist_ok=True)
+    for shard_id, result in results.items():
+        # The real layout: shards/<first two hex characters of the content hash>/<id>.json
+        path = units / "shards" / shard_id.rsplit("-", 1)[1][:2] / f"{shard_id}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"result": result, "result_sha256": canonical_sha256(result)}))
+        if mtime is not None:
+            os.utime(path, (mtime, mtime))
+    (units / "run_identity.json").write_text(json.dumps(
+        {"scientific_identity": {"analysis_inputs_sha256": inputs}}))
+    return root
+
+
+UNITS = {"study1.estimate-0a1f": {"s_hat": 0.8, "ci": [0.7, 0.9]},
+         "study1.estimate-b2c3": {"s_hat": None, "status": "estimated"}}
+
+
+def _invariance_block(prefix="b" * 16, changed="2026-11-30T09:36:23Z") -> dict:
+    return {"parent_sha256": "1" * 64, "executor_sha256": "2" * 64,
+            "invariance_reference": {"analysis_fingerprint_prefix": prefix,
+                                     "environment_changed_at_utc": changed}}
+
+
+def test_environment_invariance_requires_identical_units_from_the_parent_window(tmp_path):
+    from datetime import datetime
+
+    changed = datetime.fromisoformat("2026-11-30T09:36:23+00:00").timestamp()
+    started = changed - 86400
+    block = _invariance_block()
+
+    def case(name, parent=UNITS, amended=UNITS, *, mtime=changed - 60, inputs="inputs"):
+        root = tmp_path / name / "analysis"
+        _units(root / ("b" * 16), parent, mtime=mtime)
+        return _units(root / ("c" * 16), amended, inputs=inputs)
+
+    def check(analysis, block=block):
+        return am.environment_invariance(analysis, block, parent_started=started)
+
+    found = check(case("ok"))
+    assert (found["units_compared"], found["units_identical"]) == (2, 2)
+    assert found["parent_environment_analysis"] == "b" * 16
+    assert found["parent_environment_window_utc"] == ["2026-11-29T09:36:23Z",
+                                                      "2026-11-30T09:36:23Z"]
+    with pytest.raises(am.AmendmentError, match="1 of 2 statistics units differ"):
+        check(case("diff", amended={**UNITS, "study1.estimate-0a1f": {
+            "s_hat": 0.8000000001, "ci": [0.7, 0.9]}}))
+    with pytest.raises(am.AmendmentError, match="unit sets differ"):
+        check(case("set", amended={"study1.estimate-0a1f": UNITS["study1.estimate-0a1f"]}))
+    with pytest.raises(am.AmendmentError, match="written after the declared environment change"):
+        check(case("late", mtime=changed + 60))
+    with pytest.raises(am.AmendmentError, match="before the parent run bound its environment"):
+        check(case("early", mtime=started - 60))
+    with pytest.raises(am.AmendmentError, match="different analysis inputs"):
+        check(case("inputs", inputs="other"))
+    with pytest.raises(am.AmendmentError, match="no statistics units"):
+        check(case("empty", parent={}, amended={}))
+    for side in ("b", "c"):  # a tampered checkpoint on either side
+        tampered = case(f"tamper-{side}")
+        shard = next((tampered.parent / (side * 16) / "units" / "shards").rglob("*.json"))
+        data = json.loads(shard.read_text())
+        data["result"]["s_hat"] = 0.9
+        shard.write_text(json.dumps(data))
+        if side == "b":
+            os.utime(shard, (changed - 60, changed - 60))
+        with pytest.raises(am.AmendmentError, match="does not hash to its result_sha256"):
+            check(tampered)
+    broken = case("broken")
+    next((broken / "units" / "shards").rglob("*.json")).write_text("{not json")
+    with pytest.raises(am.AmendmentError, match="cannot be verified: JSONDecodeError"):
+        check(broken)
+    with pytest.raises(am.AmendmentError, match="missing or is the analysis being checked"):
+        check(case("self"), _invariance_block(prefix="c" * 16))
+    with pytest.raises(am.AmendmentError, match="missing or is the analysis being checked"):
+        check(case("absent"), _invariance_block(prefix="d" * 16))
+
+
+def test_invalid_environment_change_time_and_undeclared_difference_are_refused_at_load(
+        tmp_path, fake_freeze, monkeypatch):
+    u = Universe(tmp_path)
+    block = _environment(u)
+    _live_environment(monkeypatch, block["executor_sha256"])
+    bad = {**block, "invariance_reference": {"analysis_fingerprint_prefix": "a" * 16,
+                                             "environment_changed_at_utc": "2026-02-30T00:00:00Z"}}
+    with pytest.raises(am.AmendmentError, match="is not a valid time"):
+        u.context(u.amended_adapters, amendment=u.amend(project_environment=bad), resume=True)
+    # A declared change while the live environment still equals the parent's is refused.
+    _live_environment(monkeypatch, block["parent_sha256"])
+    with pytest.raises(am.AmendmentError, match="is not the declared executor environment"):
+        u.context(u.amended_adapters, amendment=u.amend(project_environment=block), resume=True)
+
+
+def test_estimate_disclosure_publishes_environment_invariance_or_blocks(
+        tmp_path, fake_freeze, monkeypatch):
+    u = Universe(tmp_path)
+    block = _environment(u, invariance_reference={
+        "analysis_fingerprint_prefix": "b" * 16,
+        "environment_changed_at_utc": "2099-01-01T00:00:00Z"})
+    _live_environment(monkeypatch, block["executor_sha256"])
+    ctx = u.context(u.amended_adapters, amendment=u.amend(project_environment=block),
+                    resume=True)
+    execute(ctx, "estimate", u.amended_adapters)  # binds the amendment
+    stage = ctx.graph.stages["estimate"]
+    root = tmp_path / "outputs" / "analysis"
+    _units(root / ("b" * 16), UNITS)  # written now: after the parent bound, before 2099
+    analysis = _units(root / ("c" * 16), UNITS)
+    path = orchestrator.amendment_disclosure(ctx, stage, analysis)
+    published = json.loads(path.read_text())
+    assert path.name == f"amendment_disclosure-{ctx.run_id}.json"
+    assert published["project_environment_invariance"]["units_identical"] == 2
+    assert published["amendment_execution_id"] == ctx.run_id
+    assert published["parent_run_id"] == u.parent_run_id
+    assert "omitted_li_host_pairs_total" not in published  # disclosure_check is null
+
+    other = _units(tmp_path / "other" / "analysis" / ("c" * 16), {
+        **UNITS, "study1.estimate-0a1f": {"s_hat": 0.81}})
+    _units(other.parent / ("b" * 16), UNITS)
+    with pytest.raises(orchestrator.StageBlocked) as blocked:
+        orchestrator.amendment_disclosure(ctx, stage, other)
+    assert blocked.value.outcome == orchestrator.VALIDATION_FAILURE
+    assert "statistics units differ" in str(blocked.value)

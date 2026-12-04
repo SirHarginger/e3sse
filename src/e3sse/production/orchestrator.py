@@ -943,6 +943,30 @@ class FreezeAdapter(StageAdapter):
                            commands=commands)
 
 
+def amendment_disclosure(ctx: RunContext, stage: ProductionStage, analysis: Path) -> Path | None:
+    """The amendment's disclosure for the analysis the estimate stage used, if it has one.
+
+    Runs the record's disclosure check and, for a declared project environment, the
+    unit invariance check; either failing blocks the stage as a validation failure.
+    """
+
+    record = ctx.amendment.record if ctx.amendment else {}
+    check, environment = record.get("disclosure_check"), record.get("project_environment")
+    if check is None and environment is None:
+        return None
+    try:
+        disclosure = amendments.DISCLOSURE_CHECKS[check](analysis) if check else {}
+        if environment is not None:
+            disclosure["project_environment_invariance"] = amendments.environment_invariance(
+                analysis, environment,
+                parent_started=(ctx.run_dir / "run_identity.json").stat().st_mtime)
+    except amendments.AmendmentError as exc:
+        raise StageBlocked(VALIDATION_FAILURE, f"amendment disclosure: {exc}") from exc
+    path = ctx.stage_dir(stage.name) / f"amendment_disclosure-{ctx.run_id}.json"
+    publish_or_verify(path, {**disclosure, **ctx.amendment.tag()}, root=ctx.run_dir)
+    return path
+
+
 class EstimateAdapter(StageAdapter):
     """ESTIMATE: the existing Study-1 runner, analysis and figures under the freeze."""
 
@@ -1020,15 +1044,9 @@ class EstimateAdapter(StageAdapter):
         analysis = self._analysis_dir(output)
         result.outputs["study1_analysis_manifest"] = output_record(
             analysis / "study1_analysis_manifest.json")
-        check = ctx.amendment.record.get("disclosure_check") if ctx.amendment else None
-        if check is not None:
-            try:
-                disclosure = amendments.DISCLOSURE_CHECKS[check](analysis)
-            except amendments.AmendmentError as exc:
-                raise StageBlocked(VALIDATION_FAILURE, f"amendment disclosure: {exc}") from exc
-            path = ctx.stage_dir(stage.name) / f"amendment_disclosure-{ctx.run_id}.json"
-            publish_or_verify(path, {**disclosure, **ctx.amendment.tag()}, root=ctx.run_dir)
-            result.outputs["amendment_disclosure"] = output_record(path)
+        disclosure = amendment_disclosure(ctx, stage, analysis)
+        if disclosure is not None:
+            result.outputs["amendment_disclosure"] = output_record(disclosure)
         self._figures(ctx, stage, analysis, config_path, env, result)
         return result
 

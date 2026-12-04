@@ -10,6 +10,13 @@ record (``configs/amendments/<amendment_id>.json``) that declares:
 * every path that changed between the frozen commit and the executor commit, with
   its role and its Git blob (content) hash.
 
+An amendment changes code.  The one non-code component it may also change is the
+project environment (``project_environment_sha256``), and only when the record
+declares it: the parent hash (equal to the stored one), the executor hash (equal to the
+live one) and the executor's full ``name==version`` list, which must hash to the
+executor value.  The estimate stage then verifies that every Study-1 statistics unit it
+uses is identical to the units the parent environment computed, and fails otherwise.
+
 The amended execution has its own identity (``amendment_execution_id``), derived from
 the parent run ID, the canonical SHA-256 of the record, the executor Git commit and
 tree, and the executor's full live scientific identity.  It never claims to be the
@@ -21,7 +28,8 @@ for a frozen one.
 
 Everything fails closed: a dirty worktree, a parent commit that is not an ancestor of
 HEAD, a changed-path set or content that differs from the record, a role outside its
-allowed paths, any differing non-code scientific identity component, an inherited set
+allowed paths, any differing non-code scientific identity component (the project
+environment only when declared and matching both hashes), an inherited set
 that is not closed under dependencies or that touches a re-executed stage, and an
 inherited stage without its original completion record.
 """
@@ -50,6 +58,10 @@ AMENDMENTS_DIRECTORY = "amendments"
 
 # The only scientific identity components an amendment may change.
 CODE_IDENTITY_COMPONENTS = ("git_commit", "git_tree")
+# Changeable only through a declared ``project_environment`` block.
+ENVIRONMENT_COMPONENT = "project_environment_sha256"
+ENVIRONMENT_FIELDS = ("parent_sha256", "executor_sha256", "executor_python",
+                      "executor_distributions", "reason", "invariance_reference")
 # Roles and the paths each may name.  Reducer code is the Study-1 table reducer only:
 # estimators, inference, leakage contracts and partitions never qualify.
 REDUCER_PATHS = frozenset({"src/e3sse/softening/study1_tables.py"})
@@ -64,6 +76,9 @@ REQUIRED_FIELDS = ("schema_version", "amendment_id", "classification", "parent_r
                    "inherited_stages", "reexecuted_from", "changed_paths", "defect",
                    "change", "scientific_disclosure", "disclosure_check")
 _SHA1 = re.compile(r"[0-9a-f]{40}")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_FINGERPRINT = re.compile(r"[0-9a-f]{16}")
+_UTC = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -122,7 +137,47 @@ def load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
              f"{relative}: changed_paths must be a non-empty object")
     _require(record["disclosure_check"] is None or record["disclosure_check"] in DISCLOSURE_CHECKS,
              f"{relative}: disclosure_check must be null or one of {sorted(DISCLOSURE_CHECKS)}")
+    if record.get("project_environment") is not None:
+        _check_environment_block(record["project_environment"], relative)
     return record, relative
+
+
+def _check_environment_block(block: Any, relative: str) -> None:
+    """A declared project-environment change is complete and self-consistent."""
+
+    where = f"{relative}: project_environment"
+    _require(isinstance(block, dict) and set(ENVIRONMENT_FIELDS) <= set(block),
+             f"{where} needs {list(ENVIRONMENT_FIELDS)}")
+    for key in ("parent_sha256", "executor_sha256"):
+        _require(_SHA256.fullmatch(str(block[key])) is not None, f"{where}.{key} must be 64-hex")
+    _require(block["parent_sha256"] != block["executor_sha256"],
+             f"{where}: parent and executor hashes are equal; nothing to declare")
+    names = block["executor_distributions"]
+    _require(isinstance(names, list) and names and names == sorted(set(names))
+             and all(isinstance(n, str) and n.count("==") == 1 for n in names),
+             f"{where}.executor_distributions must be a sorted, unique list of name==version")
+    _require(environment_sha256(block["executor_python"], names) == block["executor_sha256"],
+             f"{where}: executor_python and executor_distributions do not hash to "
+             "executor_sha256")
+    _require(isinstance(block["reason"], str) and block["reason"].strip(),
+             f"{where}.reason must say why the parent environment cannot be restored")
+    reference = block["invariance_reference"]
+    _require(isinstance(reference, dict)
+             and _FINGERPRINT.fullmatch(str(reference.get("analysis_fingerprint_prefix"))) is not None
+             and _UTC.fullmatch(str(reference.get("environment_changed_at_utc"))) is not None,
+             f"{where}.invariance_reference needs analysis_fingerprint_prefix (16-hex) and "
+             "environment_changed_at_utc (ISO-8601 UTC)")
+    try:
+        _utc_seconds(reference["environment_changed_at_utc"])
+    except ValueError as exc:
+        raise AmendmentError(f"{where}.invariance_reference.environment_changed_at_utc is not a "
+                             f"valid time: {exc}") from exc
+
+
+def environment_sha256(python: str, distributions: list[str]) -> str:
+    """``run_identity.project_environment_sha256`` of a stated environment."""
+
+    return canonical_sha256({"python": python, "distributions": sorted(set(distributions))})
 
 
 def _role_allows(role: str, path: str, record_path: str) -> bool:
@@ -189,9 +244,10 @@ def verify_code_change(repository: Path, record: Mapping[str, Any], record_path:
 
 
 def verify_parent_identity(stored: Mapping[str, Any], live: Mapping[str, Any],
-                           record: Mapping[str, Any]) -> list[str]:
+                           record: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     """The stored parent identity is the recorded one; every non-code component equals
-    the live one.  Returns the components compared."""
+    the live one, except a declared project environment whose parent and executor
+    hashes match.  Returns (components equal to the parent, components amended)."""
 
     parent = record["parent_run"]
     identity = stored.get("scientific_identity")
@@ -202,11 +258,22 @@ def verify_parent_identity(stored: Mapping[str, Any], live: Mapping[str, Any],
     _require((identity.get("git_commit"), identity.get("git_tree"))
              == (parent["git_commit"], parent["git_tree"]),
              "parent run was not executed at the recorded commit and tree")
-    keys = sorted((set(identity) | set(live)) - set(CODE_IDENTITY_COMPONENTS))
+    amended = list(CODE_IDENTITY_COMPONENTS)
+    environment = record.get("project_environment")
+    if environment is not None:
+        _require(identity.get(ENVIRONMENT_COMPONENT) == environment["parent_sha256"],
+                 f"declared parent project environment {environment['parent_sha256']} is not "
+                 f"the parent run's {identity.get(ENVIRONMENT_COMPONENT)}")
+        _require(live.get(ENVIRONMENT_COMPONENT) == environment["executor_sha256"],
+                 f"live project environment {live.get(ENVIRONMENT_COMPONENT)} is not the "
+                 f"declared executor environment {environment['executor_sha256']}")
+        amended.append(ENVIRONMENT_COMPONENT)
+    keys = sorted((set(identity) | set(live)) - set(amended))
     differing = [key for key in keys if identity.get(key) != live.get(key)]
     _require(not differing, "live scientific identity differs from the parent run outside "
-             f"the code components: {differing}; an amendment changes code only")
-    return keys
+             f"the amended components {amended}: {differing}; an amendment changes code "
+             "only, plus a project environment it declares")
+    return keys, amended
 
 
 def verify_stage_partition(graph: Any, record: Mapping[str, Any]) -> tuple[list[str], list[str]]:
@@ -321,7 +388,7 @@ def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
     run_dir = run_root / parent_run_id
     identity_path = run_dir / "run_identity.json"
     _require(identity_path.is_file(), f"parent run {run_dir} has no run_identity.json")
-    compared = verify_parent_identity(_load_json(identity_path), live_identity, record)
+    compared, amended = verify_parent_identity(_load_json(identity_path), live_identity, record)
     inherited, reexecuted = verify_stage_partition(graph, record)
     originals = {}
     for name in inherited:
@@ -348,7 +415,7 @@ def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
         "parent_run": {**record["parent_run"],
                        "run_identity_sha256": file_sha256(identity_path)},
         "identity_components_equal_to_parent": compared,
-        "identity_components_amended": list(CODE_IDENTITY_COMPONENTS),
+        "identity_components_amended": amended,
         "amendment_record_path": record_path,
         "amendment_record": record,
         "verified_changed_paths": changed,
@@ -477,3 +544,92 @@ def li_host_disclosure(analysis_dir: Path) -> dict[str, Any]:
 
 
 DISCLOSURE_CHECKS = {"study1_li_host_undefined_scale": li_host_disclosure}
+
+
+def _utc_seconds(stamp: str) -> float:
+    from datetime import datetime
+
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+
+
+def environment_invariance(analysis_dir: Path, block: Mapping[str, Any], *,
+                           parent_started: float) -> dict[str, Any]:
+    """Every statistics unit the amended estimate uses equals the parent environment's.
+
+    The reference is the analysis directory (a sibling of ``analysis_dir``) whose units
+    were all written inside the parent environment's window: no earlier than the
+    parent run's ``run_identity.json`` (``parent_started``, when the environment was
+    bound; every parent invocation re-verified it) and before the declared environment
+    change.  Both unit sets must
+    have the same analysis inputs and shard IDs, each checkpoint must hash to its
+    recorded ``result_sha256``, and every ``result_sha256`` must be equal.  A unit
+    result holds the point estimate, the bootstrap interval and the status, so
+    equality means the environment change altered none of them.  Unreadable or
+    malformed artifacts fail as an ``AmendmentError``, never as a crash.
+    """
+
+    try:
+        return _environment_invariance(analysis_dir, block, parent_started)
+    except AmendmentError:
+        raise
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        raise AmendmentError(f"environment invariance cannot be verified: "
+                             f"{type(exc).__name__}: {exc}") from exc
+
+
+def _environment_invariance(analysis_dir: Path, block: Mapping[str, Any],
+                            parent_started: float) -> dict[str, Any]:
+    from datetime import datetime, timezone
+
+    reference = block["invariance_reference"]
+    other = analysis_dir.parent / reference["analysis_fingerprint_prefix"]
+    _require(other.is_dir() and other.resolve() != analysis_dir.resolve(),
+             f"parent-environment reference analysis {other} is missing or is the analysis "
+             "being checked")
+    changed_at = _utc_seconds(reference["environment_changed_at_utc"])
+
+    def units(root: Path, *, before: bool) -> dict[str, str]:
+        found = {}
+        for path in sorted((root / "units" / "shards").rglob("*.json")):
+            shard = _load_json(path)
+            _require(canonical_sha256(shard.get("result")) == shard.get("result_sha256"),
+                     f"{path}: checkpoint does not hash to its result_sha256")
+            if before:
+                written = path.stat().st_mtime
+                _require(written < changed_at,
+                         f"{path} was written after the declared environment change "
+                         f"{reference['environment_changed_at_utc']}")
+                _require(written >= parent_started,
+                         f"{path} was written before the parent run bound its environment")
+            found[path.stem] = shard["result_sha256"]
+        _require(found, f"{root}: no statistics units")
+        return found
+
+    def inputs(root: Path) -> Any:
+        return _load_json(root / "units" / "run_identity.json")["scientific_identity"].get(
+            "analysis_inputs_sha256")
+
+    _require(inputs(other) == inputs(analysis_dir) and inputs(other) is not None,
+             f"{other.name} and {analysis_dir.name} were computed from different analysis inputs")
+    parent, amended = units(other, before=True), units(analysis_dir, before=False)
+    _require(set(parent) == set(amended),
+             f"unit sets differ: {len(set(parent) - set(amended))} only in {other.name}, "
+             f"{len(set(amended) - set(parent))} only in {analysis_dir.name}")
+    differing = sorted(unit for unit in parent if parent[unit] != amended[unit])
+    _require(not differing, f"{len(differing)} of {len(parent)} statistics units differ from "
+             f"the parent environment's, e.g. {differing[:3]}")
+    return {
+        "statement": "every Study-1 statistics unit (point estimate, bootstrap interval, "
+                     "status) used by the amended estimate is identical to the unit computed "
+                     "in the parent project environment",
+        "parent_environment_analysis": other.name,
+        "amended_analysis": analysis_dir.name,
+        "parent_environment_window_utc": [
+            datetime.fromtimestamp(parent_started, timezone.utc).isoformat().replace(
+                "+00:00", "Z"), reference["environment_changed_at_utc"]],
+        "units_compared": len(parent),
+        "units_identical": len(parent) - len(differing),
+        "analysis_inputs_sha256": inputs(analysis_dir),
+        "parent_project_environment_sha256": block["parent_sha256"],
+        "executor_project_environment_sha256": block["executor_sha256"],
+    }
