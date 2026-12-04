@@ -24,9 +24,17 @@ already permits that stage.  The parent's configuration is read from Git at the
 frozen commit, must hash to the stored parent value, and with the declared additions
 must equal the live configuration exactly.
 
-An amendment may build on an earlier amendment execution of the same parent
-(``prior_amendment``): the stages that execution completed are inherited after their
-amended completion records are verified against its hash-pinned binding.
+An amendment may build on earlier amendment executions of the same parent
+(``prior_amendment``, or ``prior_amendments`` for several): the stages each execution
+completed are inherited after their amended completion records are verified against
+that execution's hash-pinned binding, and every completion record a prior binding pinned
+must still be the one inherited now.  Configuration changes a prior execution verified
+carry forward, for the stages it executed and the stages re-executed now.
+
+A change that only defers imports (``import_deferral``: a module-level import of a
+package the frozen model runtimes lack, moved into the function that needs it) is
+verified on the syntax tree: with those imports removed, the file at HEAD must equal the
+frozen file.
 
 The amended execution has its own identity (``amendment_execution_id``), derived from
 the parent run ID, the canonical SHA-256 of the record, the executor Git commit and
@@ -53,7 +61,7 @@ import re
 import subprocess
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -65,7 +73,8 @@ AMENDMENT_EXECUTION_SCHEMA = "e3sse.production.amendment-execution-identity"
 AMENDED_COMPLETION_SCHEMA = "e3sse.production.amended-stage-completion"
 CLASSIFICATION = "post_freeze_implementation_amendment_analysis_only"
 DECLARATION_CLASSIFICATION = "post_freeze_outcome_access_declaration_amendment"
-CLASSIFICATIONS = (CLASSIFICATION, DECLARATION_CLASSIFICATION)
+IMPORT_DEFERRAL_CLASSIFICATION = "post_freeze_runtime_import_amendment"
+CLASSIFICATIONS = (CLASSIFICATION, DECLARATION_CLASSIFICATION, IMPORT_DEFERRAL_CLASSIFICATION)
 EXECUTION_ID_LENGTH = 20
 AMENDMENTS_DIRECTORY = "amendments"
 
@@ -89,7 +98,9 @@ ORCHESTRATION_PROVENANCE_PATHS = frozenset({
 })
 ROLES = ("analysis_reducer", "orchestration_provenance", "test", "documentation",
          "amendment_record", "production_configuration", "prior_amendment_record",
-         "offline_tooling")
+         "offline_tooling", "import_deferral")
+# Package code whose only change is deferring imports (verified on the syntax tree).
+IMPORT_DEFERRAL_PREFIX = "src/e3sse/"
 # Laptop-side tools (pull and verify outputs); never imported by production code.
 OFFLINE_TOOLING_PREFIX = "scripts/offline/"
 REQUIRED_FIELDS = ("schema_version", "amendment_id", "classification", "parent_run",
@@ -101,6 +112,7 @@ _FINGERPRINT = re.compile(r"[0-9a-f]{16}")
 _UTC = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*")
 _EXECUTION_ID = re.compile(r"[0-9a-f]{20}")
+_MODULE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 class AmendmentError(ValueError):
@@ -149,7 +161,11 @@ def _load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
              f"{relative}: not an {AMENDMENT_SCHEMA} record")
     missing = [key for key in REQUIRED_FIELDS if key not in record]
     _require(not missing, f"{relative}: missing fields {missing}")
-    expected = DECLARATION_CLASSIFICATION if record.get("configuration_changes") else CLASSIFICATION
+    roles = {entry.get("role") for entry in record["changed_paths"].values()
+             if isinstance(entry, dict)} if isinstance(record["changed_paths"], dict) else set()
+    expected = (DECLARATION_CLASSIFICATION if record.get("configuration_changes")
+                else IMPORT_DEFERRAL_CLASSIFICATION if "import_deferral" in roles
+                else CLASSIFICATION)
     _require(record["classification"] == expected,
              f"{relative}: classification must be {expected!r}")
     _require(_ID.fullmatch(str(record["amendment_id"])) is not None,
@@ -175,19 +191,48 @@ def _load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
         _check_environment_block(record["project_environment"], relative)
     if record.get("configuration_changes") is not None:
         _check_configuration_changes(record["configuration_changes"], relative)
-    if record.get("prior_amendment") is not None:
-        prior = record["prior_amendment"]
+    _require(record.get("prior_amendment") is None or record.get("prior_amendments") is None,
+             f"{relative}: declare prior_amendment or prior_amendments, not both")
+    _require(record.get("prior_amendments") is None
+             or (isinstance(record["prior_amendments"], list) and record["prior_amendments"]),
+             f"{relative}: prior_amendments must be a non-empty list")
+    claimed: set[str] = set(record["inherited_stages"])
+    for prior in priors(record):
         _require(isinstance(prior, dict) and set(PRIOR_FIELDS) <= set(prior)
                  and _EXECUTION_ID.fullmatch(str(prior["execution_id"])) is not None
                  and _SHA256.fullmatch(str(prior["binding_sha256"])) is not None
                  and isinstance(prior["stages"], list) and prior["stages"]
+                 and all(isinstance(name, str) for name in prior["stages"])
                  and len(set(prior["stages"])) == len(prior["stages"])
-                 and not set(prior["stages"]) & set(record["inherited_stages"])
+                 and not set(prior["stages"]) & claimed
+                 and isinstance(prior["record_path"], str)
                  and prior["record_path"] != relative,
-                 f"{relative}: prior_amendment needs {list(PRIOR_FIELDS)}: a 20-hex execution "
-                 "ID, the binding file SHA-256, the prior record path and a non-empty list of "
-                 "its stages, disjoint from inherited_stages")
+                 f"{relative}: each prior amendment needs {list(PRIOR_FIELDS)}: a 20-hex "
+                 "execution ID, the binding file SHA-256, the prior record path and a non-empty "
+                 "list of its stages, disjoint from inherited_stages and from every other "
+                 "prior amendment's stages")
+        claimed |= set(prior["stages"])
+    listed = priors(record)
+    _require(len({p["execution_id"] for p in listed}) == len(listed)
+             and len({p["record_path"] for p in listed}) == len(listed),
+             f"{relative}: prior amendments must name distinct executions and records")
+    for path, entry in record["changed_paths"].items():
+        if isinstance(entry, dict) and entry.get("role") == "import_deferral":
+            modules = entry.get("deferred_imports")
+            _require(isinstance(modules, list) and modules
+                     and all(isinstance(m, str) and _MODULE.fullmatch(m) for m in modules)
+                     and modules == sorted(set(modules)),
+                     f"{relative}: {path} (import_deferral) needs deferred_imports, a sorted "
+                     "list of top-level module names")
     return record, relative
+
+
+def priors(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The prior amendment executions a record builds on (single or list form)."""
+
+    if record.get("prior_amendments") is not None:
+        return list(record["prior_amendments"])
+    return [record["prior_amendment"]] if record.get("prior_amendment") is not None else []
 
 
 def _check_configuration_changes(changes: Any, relative: str) -> None:
@@ -256,9 +301,14 @@ def _role_allows(role: str, path: str, record_path: str,
                  record: Mapping[str, Any] | None = None) -> bool:
     record = record or {}
     if role == "production_configuration":
-        return path == PRODUCTION_CONFIG_PATH and bool(record.get("configuration_changes"))
+        # Verified in full against the parent configuration plus the declared and the
+        # inherited changes (``verify_configuration_change``).
+        return path == PRODUCTION_CONFIG_PATH and bool(record.get("configuration_changes")
+                                                       or priors(record))
     if role == "prior_amendment_record":
-        return path == (record.get("prior_amendment") or {}).get("record_path")
+        return path in {prior.get("record_path") for prior in priors(record)}
+    if role == "import_deferral":
+        return path.startswith(IMPORT_DEFERRAL_PREFIX) and path.endswith(".py")
     if role == "offline_tooling":
         return path.startswith(OFFLINE_TOOLING_PREFIX)
     if role == "analysis_reducer":
@@ -317,7 +367,122 @@ def verify_code_change(repository: Path, record: Mapping[str, Any], record_path:
                      f"{path}: content at HEAD (blob {actual}) differs from the recorded "
                      f"blob {entry.get('git_blob')}")
         verified[path] = {"role": role, "git_blob": actual}
+        if role == "import_deferral":
+            verified[path]["deferred_imports"] = verify_import_deferral(
+                repository, parent["git_commit"], git["commit"], path,
+                entry["deferred_imports"])
     return verified
+
+
+def _imports_of(node: Any, modules: set[str]) -> bool:
+    """Whether an import statement imports (only or partly) one of ``modules``."""
+
+    import ast
+
+    if isinstance(node, ast.Import):
+        return any(a.name.split(".")[0] in modules for a in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return not node.level and (node.module or "").split(".")[0] in modules
+    return False
+
+
+def _without_imports(tree: Any, modules: set[str]) -> Any:
+    """The syntax tree with every import statement of ``modules`` removed."""
+
+    import ast
+
+    class Strip(ast.NodeTransformer):
+        def visit_Import(self, node):
+            return None if _imports_of(node, modules) else node
+
+        def visit_ImportFrom(self, node):
+            return None if _imports_of(node, modules) else node
+
+    return Strip().visit(tree)
+
+
+def _module_level_imports(tree: Any) -> set[str]:
+    import ast
+
+    found = set()
+    for node in tree.body:
+        if isinstance(node, ast.Import):
+            found |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            found.add(node.module.split(".")[0])
+    return found
+
+
+def _import_placements(tree: Any, modules: set[str]) -> list[tuple[str, str]]:
+    """(placement, statement) for every import of ``modules``: placement is "module"
+    for a module-level statement, "function" directly or nested inside a function body,
+    else "other" (class bodies, conditionals at module level, ...)."""
+
+    import ast
+
+    found: list[tuple[str, str]] = []
+
+    def walk(node, placement):
+        for child in ast.iter_child_nodes(node):
+            if _imports_of(child, modules):
+                where = "module" if node is tree else placement
+                found.append((where, ast.dump(child)))
+            inner = "function" if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                                     ast.Lambda)) else placement
+            walk(child, inner)
+
+    walk(tree, "other")
+    return found
+
+
+def verify_import_deferral(repository: Path, parent_commit: str, head_commit: str,
+                           path: str, modules: list[str]) -> list[str]:
+    """The only change to ``path`` is moving imports of ``modules`` off module level.
+
+    Every frozen import of a deferred module is a module-level statement that imports
+    nothing else; at HEAD the same statements (names and aliases unchanged) appear only
+    inside function bodies, each at least once; with those statements removed both syntax
+    trees are equal.  First-party code (``e3sse``) is never a deferred import.
+    """
+
+    import ast
+
+    wanted = set(modules)
+    _require("e3sse" not in wanted, f"{path}: first-party imports are not deferrable")
+    sources = {}
+    for label, commit in (("parent", parent_commit), ("HEAD", head_commit)):
+        shown = _git(repository, "show", f"{commit}:{path}")
+        _require(shown.returncode == 0, f"{path} is not in the {label} commit")
+        try:
+            sources[label] = ast.parse(shown.stdout, filename=path)
+        except SyntaxError as exc:
+            raise AmendmentError(f"{path} does not parse at the {label} commit: {exc}") from exc
+    frozen = _import_placements(sources["parent"], wanted)
+    _require(frozen and all(where == "module" for where, _ in frozen),
+             f"{path}: the frozen file must import {sorted(wanted)} at module level only")
+    for node in sources["parent"].body:
+        if isinstance(node, ast.Import) and _imports_of(node, wanted):
+            _require(all(a.name.split(".")[0] in wanted for a in node.names),
+                     f"{path}: a frozen statement imports {sorted(wanted)} together with "
+                     "other modules")
+    moved = sorted(wanted & _module_level_imports(sources["parent"]))
+    _require(moved == sorted(wanted), f"{path}: the frozen file imports "
+             f"{sorted(wanted - set(moved))} nowhere at module level; nothing to defer")
+    deferred = _import_placements(sources["HEAD"], wanted)
+    still = sorted({statement for where, statement in deferred if where != "function"})
+    _require(not still, f"{path}: {sorted(wanted)} is still imported outside a function body "
+             "(at module level or in a class or module-level block) at HEAD")
+    statements = {statement for _, statement in frozen}
+    altered = sorted({statement for _, statement in deferred} - statements)
+    _require(not altered, f"{path}: deferred imports must repeat the frozen statements "
+             f"exactly (same names and aliases); changed: {altered}")
+    dropped = sorted(statements - {statement for _, statement in deferred})
+    _require(not dropped, f"{path}: frozen imports are no longer made anywhere: {dropped}")
+    parent_dump = ast.dump(_without_imports(sources["parent"], wanted))
+    head_dump = ast.dump(_without_imports(sources["HEAD"], wanted))
+    _require(parent_dump == head_dump, f"{path}: the change is not only the deferral of "
+             f"{sorted(wanted)}; the code otherwise differs from the frozen file")
+    return sorted(wanted)
 
 
 # ===================================================================== identity
@@ -325,8 +490,11 @@ def verify_code_change(repository: Path, record: Mapping[str, Any], record_path:
 
 def verify_configuration_change(repository: Path, record: Mapping[str, Any],
                                 stored: Mapping[str, Any], config_path: Path,
-                                live_config: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The live configuration is exactly the parent's plus the declared additions."""
+                                live_config: Mapping[str, Any], *,
+                                changes: list[Mapping[str, Any]] | None = None
+                                ) -> list[dict[str, Any]]:
+    """The live configuration is exactly the parent's plus the declared additions
+    (``changes``: the record's own plus those inherited from prior executions)."""
 
     import copy
 
@@ -351,7 +519,7 @@ def verify_configuration_change(repository: Path, record: Mapping[str, Any],
     expected = copy.deepcopy(parent_config)
     entries = {stage["name"]: stage for stage in expected["stages"]}
     applied = []
-    for change in record["configuration_changes"]:
+    for change in (record["configuration_changes"] if changes is None else changes):
         stage = entries.get(change["stage"])
         _require(stage is not None, f"configuration change names unknown stage "
                  f"{change['stage']}")
@@ -396,6 +564,7 @@ def verify_parent_identity(stored: Mapping[str, Any], live: Mapping[str, Any],
         amended.append(ENVIRONMENT_COMPONENT)
     if record.get("configuration_changes"):
         _require(configuration_verified, "declared configuration changes were not verified")
+    if configuration_verified:
         amended.append(CONFIGURATION_COMPONENT)
     keys = sorted((set(identity) | set(live)) - set(amended))
     differing = [key for key in keys if identity.get(key) != live.get(key)]
@@ -409,8 +578,8 @@ def verify_stage_partition(graph: Any, record: Mapping[str, Any]) -> tuple[list[
     """(inherited, re-executed): disjoint, dependency-closed, covering every stage."""
 
     stages = graph.stages
-    prior = (record.get("prior_amendment") or {}).get("stages", [])
-    inherited = set(record["inherited_stages"]) | set(prior)
+    prior = {name for entry in priors(record) for name in entry["stages"]}
+    inherited = set(record["inherited_stages"]) | prior
     roots = set(record["reexecuted_from"])
     unknown = sorted((inherited | roots) - set(stages))
     _require(not unknown, f"amendment names unknown stages {unknown}")
@@ -485,10 +654,13 @@ class Amendment:
     binding_sha256: str
     inherited: frozenset[str]
     reexecuted: frozenset[str]
-    # Stages inherited from a prior amendment execution (a subset of ``inherited``).
-    prior_stages: frozenset[str] = frozenset()
-    prior_execution_id: str | None = None
-    prior_binding_sha256: str | None = None
+    # Stages inherited from prior amendment executions (a subset of ``inherited``):
+    # stage -> (execution ID, canonical SHA-256 of that execution's binding).
+    prior_owners: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+
+    @property
+    def prior_stages(self) -> frozenset[str]:
+        return frozenset(self.prior_owners)
 
     @property
     def amendment_id(self) -> str:
@@ -519,15 +691,13 @@ class Amendment:
         return "inherited_frozen" if stage in self.inherited else "amended"
 
     def defect_run_ids(self) -> set[str]:
-        return {self.parent_run_id} | ({self.prior_execution_id} if self.prior_execution_id
-                                        else set())
+        return {self.parent_run_id} | {owner for owner, _ in self.prior_owners.values()}
 
 
-def _verify_prior(repository: Path, record: Mapping[str, Any], run_dir: Path,
-                  reexecuted: list[str]) -> dict[str, Any]:
-    """The prior amendment execution's binding, record and completed stages."""
+def _verify_prior(repository: Path, record: Mapping[str, Any], prior: Mapping[str, Any],
+                  run_dir: Path, reexecuted: list[str]) -> dict[str, Any]:
+    """A prior amendment execution's binding, record and completed stages."""
 
-    prior = record["prior_amendment"]
     path = run_dir / AMENDMENTS_DIRECTORY / f"{prior['execution_id']}.json"
     _require(path.is_file() and file_sha256(path) == prior["binding_sha256"],
              f"prior amendment binding {path} is missing or not the declared one")
@@ -560,7 +730,44 @@ def _verify_prior(repository: Path, record: Mapping[str, Any], run_dir: Path,
         originals[name] = file_sha256(completion)
     return {"execution_id": prior["execution_id"], "binding_sha256": prior["binding_sha256"],
             "binding_canonical_sha256": tag_sha, "record_path": prior["record_path"],
-            "stages": sorted(prior["stages"]), "completion_sha256": originals}
+            "stages": sorted(prior["stages"]), "completion_sha256": originals,
+            "binding": binding}
+
+
+def _inherited_configuration_changes(verified: list[dict[str, Any]],
+                                     reexecuted: list[str]) -> list[dict[str, Any]]:
+    """Configuration changes prior executions verified (declared or carried by them),
+    each for a stage re-executed now or inherited from an execution that ran it under
+    the same change; anything else would change an inherited stage's definition."""
+
+    carried: dict[str, dict[str, Any]] = {}
+    executed_under: dict[str, set[str]] = defaultdict(set)
+    for prior in verified:
+        binding = prior["binding"]
+        declared = binding["amendment_record"].get("configuration_changes") or []
+        applied = binding.get("verified_configuration_changes") or []
+        _require(not declared or applied, f"execution {prior['execution_id']} declared "
+                 "configuration changes it did not verify")
+        for entry in applied:
+            _require(isinstance(entry, dict) and entry.get("field") == "outcome_access"
+                     and isinstance(entry.get("parent"), list)
+                     and isinstance(entry.get("amended"), list)
+                     and entry["amended"][:len(entry["parent"])] == entry["parent"],
+                     f"execution {prior['execution_id']} recorded a malformed configuration "
+                     "change")
+            change = {"stage": entry["stage"], "field": "outcome_access",
+                      "add": entry["amended"][len(entry["parent"]):]}
+            earlier = carried.setdefault(change["stage"], change)
+            _require(earlier == change, f"prior executions changed the configuration of "
+                     f"{change['stage']} differently")
+            if change["stage"] in prior["stages"]:
+                executed_under[change["stage"]].add(prior["execution_id"])
+    for stage in carried:
+        _require(stage in set(reexecuted) or executed_under[stage],
+                 f"a prior execution's configuration change of {stage} touches a stage that "
+                 "is neither re-executed nor inherited from an execution that ran it under "
+                 "that change")
+    return [carried[name] for name in sorted(carried)]
 
 
 def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
@@ -579,7 +786,7 @@ def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
                         live_config=live_config)
     except AmendmentError:
         raise
-    except (OSError, KeyError, TypeError, AttributeError, ValueError) as exc:
+    except (OSError, KeyError, TypeError, AttributeError, ValueError, SyntaxError) as exc:
         raise AmendmentError(f"amendment cannot be verified: {type(exc).__name__}: {exc}") from exc
 
 
@@ -593,30 +800,48 @@ def _prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
     identity_path = run_dir / "run_identity.json"
     _require(identity_path.is_file(), f"parent run {run_dir} has no run_identity.json")
     stored = _load_json(identity_path)
+    inherited, reexecuted = verify_stage_partition(graph, record)
+    own_changes = list(record.get("configuration_changes") or [])
+    changed_stages = sorted({c["stage"] for c in own_changes} - set(reexecuted))
+    _require(not changed_stages, f"configuration changes touch stages that are not "
+             f"re-executed: {changed_stages}")
+    verified_priors = [_verify_prior(repository, record, prior, run_dir, reexecuted)
+                       for prior in priors(record)]
+    changes = own_changes + _inherited_configuration_changes(verified_priors, reexecuted)
+    duplicated = sorted({c["stage"] for c in changes if [d["stage"] for d in changes].count(
+        c["stage"]) > 1})
+    _require(not duplicated, f"configuration of {duplicated} is changed by this amendment "
+             "and by a prior one")
     configuration = None
-    if record.get("configuration_changes"):
+    if changes:
         _require(config_path is not None and live_config is not None,
                  "a configuration amendment needs the live production configuration")
         configuration = verify_configuration_change(repository, record, stored, config_path,
-                                                    live_config)
+                                                    live_config, changes=changes)
+    else:
+        _require(PRODUCTION_CONFIG_PATH not in changed, f"{PRODUCTION_CONFIG_PATH} changed, "
+                 "but no amendment declares a configuration change")
     compared, amended = verify_parent_identity(stored, live_identity, record,
                                                configuration_verified=configuration is not None)
-    inherited, reexecuted = verify_stage_partition(graph, record)
-    changed_stages = sorted({c["stage"] for c in record.get("configuration_changes") or []}
-                            - set(reexecuted))
-    _require(not changed_stages, f"configuration changes touch stages that are not "
-             f"re-executed: {changed_stages}")
-    prior = (_verify_prior(repository, record, run_dir, reexecuted)
-             if record.get("prior_amendment") else None)
-    prior_stages = set(prior["stages"]) if prior else set()
-    originals = dict(prior["completion_sha256"]) if prior else {}
+    prior_owners = {name: (prior["execution_id"], prior["binding_canonical_sha256"])
+                    for prior in verified_priors for name in prior["stages"]}
+    originals = {name: digest for prior in verified_priors
+                 for name, digest in prior["completion_sha256"].items()}
     for name in inherited:
-        if name in prior_stages:
+        if name in prior_owners:
             continue
         path = run_dir / name / "stage_completion.json"
         _require(path.is_file(), f"inherited stage {name} lacks an original completion record "
                  "in the parent run; it would have to be recomputed, which an amendment refuses")
         originals[name] = file_sha256(path)
+    for prior in verified_priors:
+        # The chain is consistent: every completion record a prior execution pinned as
+        # inherited is, byte for byte, the one inherited now.
+        pinned = prior["binding"].get("inherited_completion_sha256") or {}
+        drifted = sorted(name for name, digest in pinned.items()
+                         if name in originals and originals[name] != digest)
+        _require(not drifted, f"execution {prior['execution_id']} inherited other completion "
+                 f"records of {drifted} than this amendment does")
     execution_identity = {
         "schema_version": AMENDMENT_EXECUTION_SCHEMA,
         "parent_run_id": parent_run_id,
@@ -646,15 +871,14 @@ def _prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
     }
     if configuration is not None:
         binding["verified_configuration_changes"] = configuration
-    if prior is not None:
-        binding["prior_amendment"] = prior
+    if verified_priors:
+        binding["prior_amendments"] = [{k: v for k, v in prior.items() if k != "binding"}
+                                       for prior in verified_priors]
     return Amendment(record=record, record_path=record_path, parent_run_id=parent_run_id,
                      execution_identity=execution_identity, execution_id=execution_id,
                      binding=binding, binding_sha256=canonical_sha256(binding),
                      inherited=frozenset(inherited), reexecuted=frozenset(reexecuted),
-                     prior_stages=frozenset(prior_stages),
-                     prior_execution_id=prior["execution_id"] if prior else None,
-                     prior_binding_sha256=prior["binding_canonical_sha256"] if prior else None)
+                     prior_owners=prior_owners)
 
 
 # ===================================================================== disclosure

@@ -446,13 +446,14 @@ def _verify_completion_identity(ctx: RunContext, stage: ProductionStage, path: P
                                   "--analysis-amendment")
         if schema != COMPLETION_SCHEMA or record.get("run_id") != ctx.run_id:
             raise StaleStageError(f"{path} belongs to another run")
-    elif stage.name in amendment.prior_stages:
+    elif stage.name in amendment.prior_owners:
         tag = record.get("amendment") or {}
+        owner, binding_sha256 = amendment.prior_owners[stage.name]
         if schema != amendments.AMENDED_COMPLETION_SCHEMA or \
-                tag.get("amendment_execution_id") != amendment.prior_execution_id or \
-                tag.get("amendment_binding_sha256") != amendment.prior_binding_sha256:
+                tag.get("amendment_execution_id") != owner or \
+                tag.get("amendment_binding_sha256") != binding_sha256:
             raise StaleStageError(f"{path}: stage {stage.name} has no completion record of "
-                                  f"prior amendment execution {amendment.prior_execution_id}")
+                                  f"prior amendment execution {owner}")
     elif stage.name in amendment.inherited:
         if schema != COMPLETION_SCHEMA or record.get("run_id") != amendment.parent_run_id:
             raise StaleStageError(f"{path}: inherited stage {stage.name} has no original "
@@ -1413,7 +1414,8 @@ def dry_run_plan(ctx: RunContext, requested: str, adapters: Mapping[str, StageAd
             **ctx.amendment.tag(), "binding_path": str(ctx.amendment.binding_path(ctx.run_dir)),
             "binding_exists": ctx.amendment.binding_path(ctx.run_dir).is_file(),
             "inherited_stages": sorted(ctx.amendment.inherited),
-            "inherited_from_prior_amendment": sorted(ctx.amendment.prior_stages),
+            "inherited_from_prior_amendment": {
+                name: owner for name, (owner, _) in sorted(ctx.amendment.prior_owners.items())},
             "reexecuted_stages": sorted(ctx.amendment.reexecuted),
             "configuration_changes": ctx.amendment.binding.get("verified_configuration_changes"),
             "defect_evidence": amendments.defect_evidence(

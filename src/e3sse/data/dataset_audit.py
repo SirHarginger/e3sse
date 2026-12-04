@@ -36,7 +36,6 @@ from typing import Any
 
 import ase
 import numpy as np
-import yaml
 from ase import Atoms
 from ase.io import iread
 
@@ -666,6 +665,8 @@ def _describe_file(path: Path, example_limit: int) -> dict[str, Any]:
             "metadata_keywords": _metadata_keywords(text),
         }
     if suffix in YAML_SUFFIXES:
+        import yaml  # only YAML files need PyYAML (frozen model runtimes import this module)
+
         with path.open("r", encoding="utf-8") as handle:
             keys = sorted(set(_flatten_keys(yaml.safe_load(handle))))
         return {

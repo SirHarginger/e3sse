@@ -36,6 +36,11 @@ from e3sse.production.orchestrator import (
 INHERITED = ["runtime_audit", "resource_profile", "preflight", "freeze", "weight_slice_ml_neb"]
 REDUCER = "src/e3sse/softening/study1_tables.py"
 RECORD = "configs/amendments/synthetic-reducer-fix.json"
+# Frozen package code that imports a project-only package at module level.
+AUDIT = "src/e3sse/synthetic_audit.py"
+AUDIT_FROZEN = "import json\nimport yaml\n\n\ndef load(text):\n    return yaml.safe_load(text), json\n"
+AUDIT_DEFERRED = ("import json\n\n\ndef load(text):\n    import yaml  # only YAML needs PyYAML\n\n"
+                  "    return yaml.safe_load(text), json\n")
 
 
 class CountingAdapter(StageAdapter):
@@ -81,7 +86,7 @@ def _commit(repo: Path, files: dict[str, str], message: str) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-def _stages() -> list[dict]:
+def _stages(downstream: bool = False) -> list[dict]:
     return [
         stage("runtime_audit", adapter="counting"),
         stage("resource_profile", adapter="counting"),
@@ -91,6 +96,8 @@ def _stages() -> list[dict]:
         stage("estimate", ["freeze"], adapter="estimate_like",
               outcome_access=["mplitrj_published_train_dft_forces_energies"]),
         stage("pilot", ["estimate"], adapter="counting"),
+        *([stage("transfer", ["pilot"], adapter="counting"),
+           stage("reliability", ["transfer"], adapter="counting")] if downstream else []),
     ]
 
 
@@ -110,20 +117,21 @@ class Universe:
     """Parent run at a frozen commit, then an amending commit with its record."""
 
     def __init__(self, root: Path, *, parent_fails: tuple[str, ...] = ("estimate",),
-                 layout_in_repo: bool = False) -> None:
+                 layout_in_repo: bool = False, downstream: bool = False) -> None:
         self.repo = root / "repo"
         self.repo.mkdir(parents=True)
         _git(self.repo, "init", "-q", "-b", "main")
         _git(self.repo, "config", "user.email", "test@example.invalid")
         _git(self.repo, "config", "user.name", "test")
         if layout_in_repo:  # configs/production_execution.json is then a tracked file
-            self.config = make_layout(self.repo, stages=_stages())
+            self.config = make_layout(self.repo, stages=_stages(downstream))
             (self.repo / ".gitignore").write_text(
                 "/data/\n/outputs/\n/logs/\n/scratch/\n/venvs/\n/checkpoint_map.json\n")
         self.parent_commit = _commit(self.repo, {REDUCER: "frozen reducer\n",
-                                                 "tests/test_x.py": "x = 1\n"}, "frozen")
+                                                 "tests/test_x.py": "x = 1\n",
+                                                 AUDIT: AUDIT_FROZEN}, "frozen")
         if not layout_in_repo:
-            self.config = make_layout(root / "layout", stages=_stages())
+            self.config = make_layout(root / "layout", stages=_stages(downstream))
         self.calls: list[str] = []
         self.parent_adapters = adapters(counting=CountingAdapter(self.calls),
                                         estimate_like=CountingAdapter(self.calls, fail=True))
@@ -705,35 +713,49 @@ NONPATH = "mplitrj_nonpath_dft_force"
 CONFIG = "configs/production_execution.json"
 
 
+THIRD = "configs/amendments/synthetic-third.json"
+
+
 def _role_of(name: str) -> str:
     return {REDUCER: "analysis_reducer", RECORD: "prior_amendment_record",
-            CONFIG: "production_configuration"}.get(name, "test")
+            SECOND: "prior_amendment_record", CONFIG: "production_configuration",
+            AUDIT: "import_deferral"}.get(name, "test")
 
 
-def _amend_second(u: Universe, files: dict[str, str] | None = None, **overrides) -> Path:
-    """A second record at HEAD: every path changed since the frozen commit, declared."""
+def _amend_next(u: Universe, path: str, files: dict[str, str] | None = None,
+                reexecuted_from=("pilot",), **overrides) -> Path:
+    """A further record at HEAD: every path changed since the frozen commit, declared."""
 
     if files:
-        _commit(u.repo, files, "second change")
+        _commit(u.repo, files, f"change for {path}")
     names = _git(u.repo, "diff", "--name-only", u.parent_commit, "HEAD").split()
     changed = {name: {"role": _role_of(name),
                       "git_blob": _git(u.repo, "rev-parse", f"HEAD:{name}")} for name in names}
-    changed[SECOND] = {"role": "amendment_record", "git_blob": None}
-    record = _record(u.parent, changed, amendment_id="synthetic-second",
-                     **{"inherited_stages": INHERITED, "reexecuted_from": ["pilot"],
+    for entry in changed.values():
+        if entry["role"] == "import_deferral":
+            entry["deferred_imports"] = ["yaml"]
+    changed[path] = {"role": "amendment_record", "git_blob": None}
+    record = _record(u.parent, changed, amendment_id=Path(path).stem,
+                     **{"inherited_stages": INHERITED, "reexecuted_from": list(reexecuted_from),
                         **overrides})
     if record.get("configuration_changes"):
         record["classification"] = am.DECLARATION_CLASSIFICATION
-    _commit(u.repo, {SECOND: json.dumps(record, indent=2)}, "second amendment")
-    return u.repo / SECOND
+    elif AUDIT in changed:
+        record["classification"] = am.IMPORT_DEFERRAL_CLASSIFICATION
+    _commit(u.repo, {path: json.dumps(record, indent=2)}, f"record {path}")
+    return u.repo / path
 
 
-def _prior(u: Universe, first, stages=("estimate",), **overrides) -> dict:
+def _amend_second(u: Universe, files: dict[str, str] | None = None, **overrides) -> Path:
+    return _amend_next(u, SECOND, files, **overrides)
+
+
+def _prior(u: Universe, first, stages=("estimate",), record_path=RECORD, **overrides) -> dict:
     from e3sse.production.run_identity import file_sha256
 
     return {"execution_id": first.run_id,
             "binding_sha256": file_sha256(first.amendment.binding_path(u.run_dir)),
-            "record_path": RECORD, "stages": list(stages), **overrides}
+            "record_path": record_path, "stages": list(stages), **overrides}
 
 
 def _first_execution(u: Universe):
@@ -755,7 +777,7 @@ def test_second_amendment_inherits_the_first_execution_and_runs_only_the_rest(
     assert ctx.amendment.provenance("estimate") == "inherited_amended"
     plan = dry_run_plan(ctx, "all", u.amended_adapters)
     assert {s["name"]: s["provenance"] for s in plan["stages"]}["estimate"] == "inherited_amended"
-    assert plan["amendment"]["inherited_from_prior_amendment"] == ["estimate"]
+    assert plan["amendment"]["inherited_from_prior_amendment"] == {"estimate": first.run_id}
 
     calls = len(u.calls)
     outcomes = _outcomes(execute(ctx, "all", u.amended_adapters))
@@ -769,7 +791,7 @@ def test_second_amendment_inherits_the_first_execution_and_runs_only_the_rest(
     assert pilot["parent_run_id"] == u.parent_run_id
     assert pilot["dependency_provenance"] == {"estimate": "inherited_amended"}
     binding = json.loads(ctx.amendment.binding_path(u.run_dir).read_text())
-    assert binding["prior_amendment"]["execution_id"] == first.run_id
+    assert [p["execution_id"] for p in binding["prior_amendments"]] == [first.run_id]
     assert set(binding["inherited_completion_sha256"]) == {*INHERITED, "estimate"}
     again = execute(u.context(u.amended_adapters, resume=True,
                               amendment=u.repo / SECOND), "all", u.amended_adapters)
@@ -858,7 +880,7 @@ def test_configuration_change_is_refused_unless_exact_declared_and_permitted(
     prior = _prior(u, first)
     # An edit of the configuration without a declaration.
     record = _amend_second(u, {CONFIG: _pilot_access(u, [NONPATH])}, prior_amendment=prior)
-    with pytest.raises(am.AmendmentError, match="production_configuration' is not permitted"):
+    with pytest.raises(am.AmendmentError, match="no amendment declares a configuration change"):
         u.context(u.amended_adapters, amendment=record, resume=True)
     # Anything else in the file changed as well (even prose outside the scientific view).
     record = _amend_second(u, {CONFIG: _pilot_access(u, [NONPATH], description="edited")},
@@ -900,7 +922,7 @@ def test_checked_in_second_record_matches_the_graph_and_the_frozen_leakage_map()
     inherited, reexecuted = am.verify_stage_partition(graph, record)
     assert {"estimate", "family_scale", "weight_slice_ml_neb", "freeze"} <= set(inherited)
     assert {"pilot", "transfer", "publication"} <= set(reexecuted)
-    assert record["prior_amendment"]["stages"] == ["estimate", "family_scale"]
+    assert am.priors(record)[0]["stages"] == ["estimate", "family_scale"]
     for change in record["configuration_changes"]:
         assert set(change["add"]) <= PERMITTED_OUTCOME_ACCESS[change["stage"]]
         assert change["stage"] in reexecuted
@@ -921,3 +943,246 @@ def test_malformed_prior_or_configuration_is_refused_not_a_crash(tmp_path, fake_
          "justification": "j"}])
     with pytest.raises(am.AmendmentError, match="malformed amendment record"):
         u.context(u.amended_adapters, amendment=malformed, resume=True)
+
+
+
+# ------------------------------------------- three executions: two priors, deferred import
+
+
+def _second_fails_downstream(u: Universe, **overrides):
+    """First execution completes estimate; the second completes pilot, then transfer fails."""
+
+    first = _first_execution(u)
+    failing = adapters(counting=_FailFor(u.calls, "transfer"),
+                       estimate_like=CountingAdapter(u.calls))
+    second = u.context(failing, resume=True,
+                       amendment=_amend_second(u, prior_amendment=_prior(u, first), **overrides))
+    outcomes = _outcomes(execute(second, "all", failing))
+    assert outcomes["pilot"] == COMPLETED and outcomes["transfer"] not in (COMPLETED, REUSED)
+    return first, second
+
+
+def _both_priors(u, first, second, **second_overrides) -> dict:
+    return {"prior_amendments": [_prior(u, first),
+                                 _prior(u, second, stages=("pilot",), record_path=SECOND,
+                                        **second_overrides)]}
+
+
+def test_third_amendment_inherits_from_two_executions_and_runs_only_the_failed_rest(
+        tmp_path, fake_freeze, monkeypatch):
+    monkeypatch.setattr(orchestrator, "collect_preflight", lambda ctx, rehash_datasets: [])
+    u = Universe(tmp_path, downstream=True)
+    first, second = _second_fails_downstream(u)
+    pilot = (u.run_dir / "pilot" / "stage_completion.json").read_bytes()
+    estimate = (u.run_dir / "estimate" / "stage_completion.json").read_bytes()
+    before = u.snapshot()
+    record = _amend_next(u, THIRD, {AUDIT: AUDIT_DEFERRED}, reexecuted_from=["transfer"],
+                         **_both_priors(u, first, second))
+    ctx = u.context(u.amended_adapters, amendment=record, resume=True)
+    assert ctx.run_id not in (first.run_id, second.run_id, u.parent_run_id)
+    assert dict(ctx.amendment.prior_owners) == {
+        "estimate": (first.run_id, first.amendment.binding_sha256),
+        "pilot": (second.run_id, second.amendment.binding_sha256)}
+    assert ctx.amendment.defect_run_ids() == {u.parent_run_id, first.run_id, second.run_id}
+    binding = ctx.amendment.binding
+    assert binding["classification"] == am.IMPORT_DEFERRAL_CLASSIFICATION
+    assert binding["verified_changed_paths"][AUDIT]["deferred_imports"] == ["yaml"]
+    plan = dry_run_plan(ctx, "all", u.amended_adapters)
+    assert plan["amendment"]["inherited_from_prior_amendment"] == {
+        "estimate": first.run_id, "pilot": second.run_id}
+    evidence = plan["amendment"]["defect_evidence"]
+    assert [(e["stage"], e["run_id"]) for e in evidence] == [("transfer", second.run_id)]
+
+    calls = len(u.calls)
+    outcomes = _outcomes(execute(ctx, "all", u.amended_adapters))
+    assert all(outcomes[name] == REUSED for name in [*INHERITED, "estimate", "pilot"])
+    assert outcomes["transfer"] == outcomes["reliability"] == COMPLETED
+    assert u.calls[calls:] == ["transfer", "reliability"]
+    assert (u.run_dir / "pilot" / "stage_completion.json").read_bytes() == pilot
+    assert (u.run_dir / "estimate" / "stage_completion.json").read_bytes() == estimate
+    assert u.snapshot() == before
+    transfer = json.loads((u.run_dir / "transfer" / "stage_completion.json").read_text())
+    assert transfer["amendment_execution_id"] == ctx.run_id
+    assert transfer["dependency_provenance"] == {"pilot": "inherited_amended"}
+    again = execute(u.context(u.amended_adapters, resume=True, amendment=record), "all",
+                    u.amended_adapters)
+    assert set(_outcomes(again).values()) == {REUSED}
+
+
+def test_each_prior_stage_must_belong_to_the_execution_that_completed_it(
+        tmp_path, fake_freeze):
+    u = Universe(tmp_path, downstream=True)
+    first, second = _second_fails_downstream(u)
+    # pilot was completed by the second execution, not the first (whose record is then
+    # also not a declared prior).
+    wrong_owner = _amend_next(u, THIRD, {AUDIT: AUDIT_DEFERRED}, reexecuted_from=["transfer"],
+                              prior_amendments=[_prior(u, first, stages=("estimate", "pilot"))])
+    with pytest.raises(am.AmendmentError, match="synthetic-second.json: role"):
+        u.context(u.amended_adapters, amendment=wrong_owner, resume=True)
+    swapped = _amend_next(u, THIRD, reexecuted_from=["transfer"], prior_amendments=[
+        _prior(u, second, stages=("estimate",), record_path=SECOND),
+        _prior(u, first, stages=("pilot",))])
+    with pytest.raises(am.AmendmentError, match="did not execute \\['estimate'\\]"):
+        u.context(u.amended_adapters, amendment=swapped, resume=True)
+    # Two priors claiming the same stage.
+    claimed_twice = _amend_next(u, THIRD, reexecuted_from=["transfer"], prior_amendments=[
+        _prior(u, first), _prior(u, second, stages=("estimate", "pilot"), record_path=SECOND)])
+    with pytest.raises(am.AmendmentError, match="every other prior amendment"):
+        u.context(u.amended_adapters, amendment=claimed_twice, resume=True)
+    both_forms = _amend_next(u, THIRD, reexecuted_from=["transfer"],
+                             prior_amendment=_prior(u, first),
+                             prior_amendments=[_prior(u, second, ("pilot",), SECOND)])
+    with pytest.raises(am.AmendmentError, match="not both"):
+        u.context(u.amended_adapters, amendment=both_forms, resume=True)
+    # A completion record the second execution pinned as inherited was replaced since
+    # (tag intact, content changed): the chain is no longer the one that was executed.
+    completion = u.run_dir / "estimate" / "stage_completion.json"
+    data = json.loads(completion.read_text())
+    data["note"] = "rewritten after the second execution"
+    os.chmod(completion, 0o644)
+    completion.write_text(json.dumps(data))
+    drifted = _amend_next(u, THIRD, reexecuted_from=["transfer"], **_both_priors(u, first, second))
+    with pytest.raises(am.AmendmentError, match="inherited other completion records"):
+        u.context(u.amended_adapters, amendment=drifted, resume=True)
+
+
+def test_import_deferral_must_only_move_the_declared_imports(tmp_path, fake_freeze):
+    u = Universe(tmp_path, downstream=True)
+    first, second = _second_fails_downstream(u)
+    priors_ = _both_priors(u, first, second)
+    changed_code = AUDIT_DEFERRED.replace("safe_load(text)", "safe_load(text.strip())")
+    record = _amend_next(u, THIRD, {AUDIT: changed_code}, reexecuted_from=["transfer"],
+                         **priors_)
+    with pytest.raises(am.AmendmentError, match="not only the deferral"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+    still = "import json\nimport yaml\n\n\ndef load(text):\n    import yaml\n\n" \
+            "    return yaml.safe_load(text), json\n"
+    record = _amend_next(u, THIRD, {AUDIT: still}, reexecuted_from=["transfer"], **priors_)
+    with pytest.raises(am.AmendmentError, match="still imported outside a function body"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+    body = "def load(text):\n    {imp}\n\n    return yaml.safe_load(text), json\n"
+    evasions = {
+        # A different binding under the frozen name (json now means yaml).
+        "import json\n\n\n" + body.format(imp="import yaml as json"): "repeat the frozen",
+        "import json\n\n\n" + body.format(imp="from yaml import safe_load"): "repeat the frozen",
+        # The import removed outright: the code would fail with NameError.
+        "import json\n\n\n" + body.format(imp="pass"): "no longer made anywhere",
+        # Moved into a class body, not a function.
+        "import json\n\n\nclass C:\n    import yaml\n\n\n" + body.format(imp="pass"):
+            "outside a function body",
+        "import json\n\n\ndef load(text:\n": "does not parse",
+    }
+    for text, message in evasions.items():
+        record = _amend_next(u, THIRD, {AUDIT: text}, reexecuted_from=["transfer"], **priors_)
+        with pytest.raises(am.AmendmentError, match=message):
+            u.context(u.amended_adapters, amendment=record, resume=True)
+    with pytest.raises(am.AmendmentError, match="first-party"):
+        am.verify_import_deferral(u.repo, u.parent_commit, "HEAD", AUDIT, ["e3sse"])
+    assert not am._role_allows("import_deferral", "configs/x.py", THIRD)
+    assert not am._role_allows("import_deferral", "src/e3sse/x.json", THIRD)
+
+
+def test_configuration_change_of_a_prior_execution_carries_forward(tmp_path, fake_freeze):
+    u = Universe(tmp_path, layout_in_repo=True, downstream=True)
+    # The second execution declares the pilot read and runs pilot; transfer then fails.
+    first = _first_execution(u)
+    failing = adapters(counting=_FailFor(u.calls, "transfer"),
+                       estimate_like=CountingAdapter(u.calls))
+    second = u.context(failing, resume=True, amendment=_amend_second(
+        u, {CONFIG: _pilot_access(u, [NONPATH])}, prior_amendment=_prior(u, first),
+        configuration_changes=_change()))
+    assert _outcomes(execute(second, "all", failing))["pilot"] == COMPLETED
+    # The third declares no configuration change of its own; the second's carries forward.
+    record = _amend_next(u, THIRD, {AUDIT: AUDIT_DEFERRED}, reexecuted_from=["transfer"],
+                         **_both_priors(u, first, second))
+    ctx = u.context(u.amended_adapters, amendment=record, resume=True)
+    assert ctx.amendment.binding["verified_configuration_changes"] == [
+        {"stage": "pilot", "field": "outcome_access", "parent": [], "amended": [NONPATH]}]
+    assert "production_config_scientific_sha256" in \
+        ctx.amendment.binding["identity_components_amended"]
+    assert _outcomes(execute(ctx, "all", u.amended_adapters))["transfer"] == COMPLETED
+    assert ctx.amendment.binding["verified_configuration_changes"] == \
+        second.amendment.binding["verified_configuration_changes"]
+    # Declaring it again as the third's own change touches a stage it inherits.
+    twice = _amend_next(u, THIRD, reexecuted_from=["transfer"], configuration_changes=_change(),
+                        **_both_priors(u, first, second))
+    with pytest.raises(am.AmendmentError, match="not re-executed: \\['pilot'\\]"):
+        u.context(u.amended_adapters, amendment=twice, resume=True)
+
+
+def test_checked_in_third_record_chains_both_executions_and_only_defers_yaml():
+    import ast
+
+    from production_fixtures import REPOSITORY
+
+    from e3sse.production.stage_graph import build_stage_graph
+
+    path = REPOSITORY / "configs" / "amendments" / "transfer-model-runtime-yaml-import.json"
+    record, relative = am.load_record(path, REPOSITORY)
+    config = json.loads((REPOSITORY / CONFIG).read_text())
+    graph = build_stage_graph(config["stages"], known_adapters=orchestrator.DEFAULT_ADAPTERS)
+    inherited, reexecuted = am.verify_stage_partition(graph, record)
+    assert {"estimate", "family_scale", "pilot", "weight_slice_ml_neb"} <= set(inherited)
+    assert reexecuted == sorted(set(graph.stages) - set(inherited))
+    assert "transfer" in reexecuted and "pilot" not in reexecuted
+    assert [(p["execution_id"], p["stages"]) for p in am.priors(record)] == [
+        ("0e0ffb3a89ce251b28fc", ["estimate", "family_scale"]),
+        ("14a2298202ed268358e3", ["pilot"])]
+    second = json.loads((REPOSITORY / "configs/amendments/"
+                         "production-outcome-access-declarations.json").read_text())
+    assert am.priors(record)[0] == second["prior_amendment"]
+    assert record["project_environment"] == second["project_environment"]
+    for name, entry in record["changed_paths"].items():
+        assert am._role_allows(entry["role"], name, relative, record), name
+    deferred = {n: e for n, e in record["changed_paths"].items()
+                if e["role"] == "import_deferral"}
+    assert {n: e["deferred_imports"] for n, e in deferred.items()} == {
+        "src/e3sse/data/dataset_audit.py": ["yaml"]}
+    frozen = ast.parse(_git(REPOSITORY, "show", f"{record['parent_run']['git_commit']}:"
+                                                "src/e3sse/data/dataset_audit.py"))
+    live = ast.parse((REPOSITORY / "src/e3sse/data/dataset_audit.py").read_text())
+    assert "yaml" not in am._module_level_imports(live)
+    assert ast.dump(am._without_imports(frozen, {"yaml"})) == \
+        ast.dump(am._without_imports(live, {"yaml"}))
+
+
+def test_fourth_execution_carries_the_declared_change_of_a_stage_the_third_ran(
+        tmp_path, fake_freeze):
+    """The outcome-access change of transfer (declared by the second execution, carried
+    and executed by the third) carries forward when the third is itself a prior."""
+
+    u = Universe(tmp_path, layout_in_repo=True, downstream=True)
+    config = _parent_config(u)
+    for entry in config["stages"]:
+        if entry["name"] in ("pilot", "transfer"):
+            entry["outcome_access"] = [*entry["outcome_access"], NONPATH]
+    first = _first_execution(u)
+    failing = adapters(counting=_FailFor(u.calls, "transfer"),
+                       estimate_like=CountingAdapter(u.calls))
+    second = u.context(failing, resume=True, amendment=_amend_second(
+        u, {CONFIG: json.dumps(config, indent=2)}, prior_amendment=_prior(u, first),
+        configuration_changes=_change() + _change("transfer")))
+    assert _outcomes(execute(second, "all", failing))["pilot"] == COMPLETED
+    failing = adapters(counting=_FailFor(u.calls, "reliability"),
+                       estimate_like=CountingAdapter(u.calls))
+    third = u.context(failing, resume=True, amendment=_amend_next(
+        u, THIRD, {AUDIT: AUDIT_DEFERRED}, reexecuted_from=["transfer"],
+        **_both_priors(u, first, second)))
+    assert _outcomes(execute(third, "all", failing))["transfer"] == COMPLETED
+    fourth_path = "configs/amendments/synthetic-fourth.json"
+    roles = dict.fromkeys((RECORD, SECOND, THIRD), "prior_amendment_record")
+    _amend_next(u, fourth_path, {"tests/test_y.py": "y = 1\n"},
+                reexecuted_from=["reliability"], prior_amendments=[
+                    *_both_priors(u, first, second)["prior_amendments"],
+                    _prior(u, third, stages=("transfer",), record_path=THIRD)])
+    data = json.loads((u.repo / fourth_path).read_text())
+    for name, role in roles.items():
+        data["changed_paths"][name]["role"] = role
+    _commit(u.repo, {fourth_path: json.dumps(data, indent=2)}, "fourth roles")
+    calls = len(u.calls)
+    ctx = u.context(u.amended_adapters, amendment=u.repo / fourth_path, resume=True)
+    assert {c["stage"] for c in ctx.amendment.binding["verified_configuration_changes"]} == \
+        {"pilot", "transfer"}
+    outcomes = _outcomes(execute(ctx, "all", u.amended_adapters))
+    assert outcomes["transfer"] == REUSED and outcomes["reliability"] == COMPLETED
+    assert u.calls[calls:] == ["reliability"]
