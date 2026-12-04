@@ -150,3 +150,28 @@ def test_checked_in_graph_reads_no_calibration_label_before_selection():
     assert graph.stages["deployment_calibration"].outcome_access == ()
     assert graph.stages["discovery"].outcome_access == ()
     assert "nebdft2k_development_barriers" not in graph.stages["discovery_selection"].outcome_access
+
+
+def test_runners_that_select_thresholds_declare_the_non_path_force_read():
+    """``transfer.training_endpoint_diagnostics`` reads published-train non-path forces
+    (purpose threshold_selection).  Every stage whose runner calls it must declare that
+    kind: the orchestrator passes only the declared list to the child, and the frozen
+    run's pilot stopped exactly here."""
+
+    import importlib
+    import inspect
+    import json
+    from pathlib import Path
+
+    from e3sse.production.runners import RUNNER_MODULES
+    from e3sse.production.stage_graph import TRAIN_NONPATH_FORCE
+
+    repository = Path(__file__).resolve().parents[1]
+    config = json.loads((repository / "configs" / "production_execution.json").read_text())
+    declared = {stage["name"]: set(stage.get("outcome_access", [])) for stage in config["stages"]}
+    entry_points = ("training_endpoint_diagnostics(", "gate_thresholds_from_training(")
+    readers = sorted(stage for stage, module in RUNNER_MODULES.items() if module and any(
+        name in inspect.getsource(importlib.import_module(module)) for name in entry_points))
+    assert readers == ["pilot", "transfer"]
+    for stage in readers:
+        assert TRAIN_NONPATH_FORCE in declared[stage], stage

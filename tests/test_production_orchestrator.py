@@ -342,4 +342,7 @@ def test_checked_in_graph_has_no_missing_runner():
     graph = build_stage_graph(config["stages"], known_adapters=adapters())
     assert all(s.implementation_status == "implemented" for s in graph.stages.values())
     assert graph.order.index("pilot") < graph.order.index("transfer")
-    assert graph.stages["pilot"].outcome_access == ("mplitrj_published_train_dft_forces_energies",)
+    # Thresholds read published-train non-path forces (amendment
+    # production-outcome-access-declarations; the frozen declaration omitted it).
+    assert graph.stages["pilot"].outcome_access == ("mplitrj_nonpath_dft_force",
+                                                    "mplitrj_published_train_dft_forces_energies")

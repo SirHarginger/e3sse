@@ -255,7 +255,8 @@
         "estimate"
       ],
       "outcome_access": [
-        "mplitrj_published_train_dft_forces_energies"
+        "mplitrj_published_train_dft_forces_energies",
+        "mplitrj_nonpath_dft_force"
       ],
       "workloads": [],
       "description": "Training-only pilot amendment (frozen thresholds bound; simulation MDE from Study-1 training-force estimates) and its internal pilot record; unseals non-training outcomes."
@@ -287,7 +288,8 @@
         "mplitrj_published_train_dft_forces_energies",
         "mplitrj_test_side_nonpath_forces",
         "mplitrj_own_path_forces_oracle",
-        "nebdft2k_fixed_geometry_evaluation_barriers"
+        "nebdft2k_fixed_geometry_evaluation_barriers",
+        "mplitrj_nonpath_dft_force"
       ],
       "workloads": [
         [

@@ -75,6 +75,14 @@ def dft_barrier_of(hop: str) -> float:
 
 # ----------------------------------------------------------------------- models
 
+
+def _declared_outcome_access() -> dict[str, list[str]]:
+    """Each stage's declared outcome access in the checked-in production configuration."""
+
+    config = json.loads((Path(__file__).resolve().parents[1] / "configs"
+                         / "production_execution.json").read_text(encoding="utf-8"))
+    return {stage["name"]: list(stage.get("outcome_access", [])) for stage in config["stages"]}
+
 class HarmonicCalculator(Calculator):
     implemented_properties = ("energy", "forces")
 
@@ -322,9 +330,14 @@ class SyntheticContext(RunnerContext):
             _verify_training_units,
         )
 
+        # Production passes the stage's *declared* access (configs/production_execution.json),
+        # not the frozen ceiling; a read the declaration omits must fail here as it does
+        # on the server.
+        # (Stage-graph validation keeps declarations inside the frozen ceiling; a test that
+        # narrows the ceiling narrows the effective scope too.)
+        scope = set(_declared_outcome_access()[self.stage]) & PERMITTED_OUTCOME_ACCESS[self.stage]
         previous = os.environ.get(STAGE_OUTCOME_ACCESS_ENV)
-        os.environ[STAGE_OUTCOME_ACCESS_ENV] = json.dumps(
-            sorted(PERMITTED_OUTCOME_ACCESS[self.stage]))
+        os.environ[STAGE_OUTCOME_ACCESS_ENV] = json.dumps(sorted(scope))
         try:
             _require_stage_outcome_scope(outcome_kind)
         finally:

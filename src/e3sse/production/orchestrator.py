@@ -372,7 +372,7 @@ def load_context(repository: Path, config_path: Path, *, adapters: Mapping[str, 
     run_root = outputs_root / config["output"]["production_subdirectory"]
     amendment = None if amendment_path is None else amendments.prepare(
         repository, amendment_path, git=git, live_identity=identity, graph=graph,
-        run_root=run_root)
+        run_root=run_root, config_path=config_path, live_config=config)
     return RunContext(
         repository=repository, config_path=config_path, config=config, graph=graph,
         active_protocol_path=paths["active_protocol_config"], active_protocol=active,
@@ -435,7 +435,8 @@ def verified_completion(ctx: RunContext, stage: ProductionStage) -> dict[str, An
 
 def _verify_completion_identity(ctx: RunContext, stage: ProductionStage, path: Path,
                                 record: Mapping[str, Any]) -> None:
-    """Whose record this is: this run, the parent of an amendment, or this amendment."""
+    """Whose record this is: this run, the parent of an amendment, a prior amendment
+    execution this one builds on, or this amendment."""
 
     schema, amendment = record.get("schema_version"), ctx.amendment
     if amendment is None:
@@ -445,6 +446,13 @@ def _verify_completion_identity(ctx: RunContext, stage: ProductionStage, path: P
                                   "--analysis-amendment")
         if schema != COMPLETION_SCHEMA or record.get("run_id") != ctx.run_id:
             raise StaleStageError(f"{path} belongs to another run")
+    elif stage.name in amendment.prior_stages:
+        tag = record.get("amendment") or {}
+        if schema != amendments.AMENDED_COMPLETION_SCHEMA or \
+                tag.get("amendment_execution_id") != amendment.prior_execution_id or \
+                tag.get("amendment_binding_sha256") != amendment.prior_binding_sha256:
+            raise StaleStageError(f"{path}: stage {stage.name} has no completion record of "
+                                  f"prior amendment execution {amendment.prior_execution_id}")
     elif stage.name in amendment.inherited:
         if schema != COMPLETION_SCHEMA or record.get("run_id") != amendment.parent_run_id:
             raise StaleStageError(f"{path}: inherited stage {stage.name} has no original "
@@ -1264,7 +1272,7 @@ def _bind_amendment(ctx: RunContext) -> None:
             "amendment_execution_id": amendment.execution_id,
             "parent_run_id": amendment.parent_run_id,
             "failed_reexecuted_stages_in_parent_invocations": amendments.defect_evidence(
-                ctx.run_dir, amendment.parent_run_id, set(amendment.reexecuted)),
+                ctx.run_dir, amendment.defect_run_ids(), set(amendment.reexecuted)),
             "snapshot_at_utc": _utc()}, root=ctx.run_dir)
 
 
@@ -1405,9 +1413,11 @@ def dry_run_plan(ctx: RunContext, requested: str, adapters: Mapping[str, StageAd
             **ctx.amendment.tag(), "binding_path": str(ctx.amendment.binding_path(ctx.run_dir)),
             "binding_exists": ctx.amendment.binding_path(ctx.run_dir).is_file(),
             "inherited_stages": sorted(ctx.amendment.inherited),
+            "inherited_from_prior_amendment": sorted(ctx.amendment.prior_stages),
             "reexecuted_stages": sorted(ctx.amendment.reexecuted),
+            "configuration_changes": ctx.amendment.binding.get("verified_configuration_changes"),
             "defect_evidence": amendments.defect_evidence(
-                ctx.run_dir, ctx.amendment.parent_run_id, set(ctx.amendment.reexecuted))},
+                ctx.run_dir, ctx.amendment.defect_run_ids(), set(ctx.amendment.reexecuted))},
         "run_directory": str(ctx.run_dir),
         "run_directory_exists": ctx.run_dir.exists(),
         "requested_stage": requested,

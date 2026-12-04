@@ -17,6 +17,17 @@ live one) and the executor's full ``name==version`` list, which must hash to the
 executor value.  The estimate stage then verifies that every Study-1 statistics unit it
 uses is identical to the units the parent environment computed, and fails otherwise.
 
+A record may also correct the frozen stage configuration's outcome-access
+declarations (``configuration_changes``): it may only add, to a stage it re-executes,
+an outcome kind that the frozen leakage map (``stage_graph.PERMITTED_OUTCOME_ACCESS``)
+already permits that stage.  The parent's configuration is read from Git at the
+frozen commit, must hash to the stored parent value, and with the declared additions
+must equal the live configuration exactly.
+
+An amendment may build on an earlier amendment execution of the same parent
+(``prior_amendment``): the stages that execution completed are inherited after their
+amended completion records are verified against its hash-pinned binding.
+
 The amended execution has its own identity (``amendment_execution_id``), derived from
 the parent run ID, the canonical SHA-256 of the record, the executor Git commit and
 tree, and the executor's full live scientific identity.  It never claims to be the
@@ -53,6 +64,8 @@ AMENDMENT_BINDING_SCHEMA = "e3sse.production.amendment-binding"
 AMENDMENT_EXECUTION_SCHEMA = "e3sse.production.amendment-execution-identity"
 AMENDED_COMPLETION_SCHEMA = "e3sse.production.amended-stage-completion"
 CLASSIFICATION = "post_freeze_implementation_amendment_analysis_only"
+DECLARATION_CLASSIFICATION = "post_freeze_outcome_access_declaration_amendment"
+CLASSIFICATIONS = (CLASSIFICATION, DECLARATION_CLASSIFICATION)
 EXECUTION_ID_LENGTH = 20
 AMENDMENTS_DIRECTORY = "amendments"
 
@@ -62,6 +75,10 @@ CODE_IDENTITY_COMPONENTS = ("git_commit", "git_tree")
 ENVIRONMENT_COMPONENT = "project_environment_sha256"
 ENVIRONMENT_FIELDS = ("parent_sha256", "executor_sha256", "executor_python",
                       "executor_distributions", "reason", "invariance_reference")
+# Changeable only through declared ``configuration_changes`` (outcome-access additions).
+CONFIGURATION_COMPONENT = "production_config_scientific_sha256"
+PRODUCTION_CONFIG_PATH = "configs/production_execution.json"
+PRIOR_FIELDS = ("execution_id", "binding_sha256", "record_path", "stages")
 # Roles and the paths each may name.  Reducer code is the Study-1 table reducer only:
 # estimators, inference, leakage contracts and partitions never qualify.
 REDUCER_PATHS = frozenset({"src/e3sse/softening/study1_tables.py"})
@@ -71,7 +88,10 @@ ORCHESTRATION_PROVENANCE_PATHS = frozenset({
     "scripts/run_e3sse_production.py",
 })
 ROLES = ("analysis_reducer", "orchestration_provenance", "test", "documentation",
-         "amendment_record")
+         "amendment_record", "production_configuration", "prior_amendment_record",
+         "offline_tooling")
+# Laptop-side tools (pull and verify outputs); never imported by production code.
+OFFLINE_TOOLING_PREFIX = "scripts/offline/"
 REQUIRED_FIELDS = ("schema_version", "amendment_id", "classification", "parent_run",
                    "inherited_stages", "reexecuted_from", "changed_paths", "defect",
                    "change", "scientific_disclosure", "disclosure_check")
@@ -80,6 +100,7 @@ _SHA256 = re.compile(r"[0-9a-f]{64}")
 _FINGERPRINT = re.compile(r"[0-9a-f]{16}")
 _UTC = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
 _ID = re.compile(r"[a-z0-9][a-z0-9-]*")
+_EXECUTION_ID = re.compile(r"[0-9a-f]{20}")
 
 
 class AmendmentError(ValueError):
@@ -104,8 +125,20 @@ def _git(repository: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
-    """The amendment record and its repository-relative path (it must be tracked)."""
+    """The amendment record and its repository-relative path (it must be tracked).
 
+    A malformed record is refused as an ``AmendmentError``, never a crash."""
+
+    try:
+        return _load_record(path, repository)
+    except AmendmentError:
+        raise
+    except (OSError, KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise AmendmentError(f"malformed amendment record {path}: "
+                             f"{type(exc).__name__}: {exc}") from exc
+
+
+def _load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
     path = Path(path).resolve()
     try:
         relative = path.relative_to(Path(repository).resolve()).as_posix()
@@ -116,8 +149,9 @@ def load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
              f"{relative}: not an {AMENDMENT_SCHEMA} record")
     missing = [key for key in REQUIRED_FIELDS if key not in record]
     _require(not missing, f"{relative}: missing fields {missing}")
-    _require(record["classification"] == CLASSIFICATION,
-             f"{relative}: classification must be {CLASSIFICATION!r}")
+    expected = DECLARATION_CLASSIFICATION if record.get("configuration_changes") else CLASSIFICATION
+    _require(record["classification"] == expected,
+             f"{relative}: classification must be {expected!r}")
     _require(_ID.fullmatch(str(record["amendment_id"])) is not None,
              f"{relative}: amendment_id must be lower-case words joined by hyphens")
     _require(relative == f"configs/{AMENDMENTS_DIRECTORY}/{record['amendment_id']}.json",
@@ -139,7 +173,45 @@ def load_record(path: Path, repository: Path) -> tuple[dict[str, Any], str]:
              f"{relative}: disclosure_check must be null or one of {sorted(DISCLOSURE_CHECKS)}")
     if record.get("project_environment") is not None:
         _check_environment_block(record["project_environment"], relative)
+    if record.get("configuration_changes") is not None:
+        _check_configuration_changes(record["configuration_changes"], relative)
+    if record.get("prior_amendment") is not None:
+        prior = record["prior_amendment"]
+        _require(isinstance(prior, dict) and set(PRIOR_FIELDS) <= set(prior)
+                 and _EXECUTION_ID.fullmatch(str(prior["execution_id"])) is not None
+                 and _SHA256.fullmatch(str(prior["binding_sha256"])) is not None
+                 and isinstance(prior["stages"], list) and prior["stages"]
+                 and len(set(prior["stages"])) == len(prior["stages"])
+                 and not set(prior["stages"]) & set(record["inherited_stages"])
+                 and prior["record_path"] != relative,
+                 f"{relative}: prior_amendment needs {list(PRIOR_FIELDS)}: a 20-hex execution "
+                 "ID, the binding file SHA-256, the prior record path and a non-empty list of "
+                 "its stages, disjoint from inherited_stages")
     return record, relative
+
+
+def _check_configuration_changes(changes: Any, relative: str) -> None:
+    from e3sse.production.stage_graph import PERMITTED_OUTCOME_ACCESS
+
+    where = f"{relative}: configuration_changes"
+    _require(isinstance(changes, list) and changes, f"{where} must be a non-empty list")
+    stages = [c.get("stage") if isinstance(c, dict) else None for c in changes]
+    _require(len(set(stages)) == len(stages), f"{where}: one entry per stage")
+    for change in changes:
+        _require(isinstance(change, dict)
+                 and set(change) == {"stage", "field", "add", "justification"}
+                 and change["field"] == "outcome_access",
+                 f"{where}: each entry is {{stage, field: 'outcome_access', add, "
+                 "justification}; no other field may change")
+        added = change["add"]
+        _require(isinstance(added, list) and added and len(set(added)) == len(added),
+                 f"{where}: {change['stage']} must add a non-empty list without duplicates")
+        ceiling = PERMITTED_OUTCOME_ACCESS.get(change["stage"], frozenset())
+        outside = sorted(set(added) - ceiling)
+        _require(not outside, f"{where}: {change['stage']} may not read {outside}; the frozen "
+                 "leakage map does not permit it")
+        _require(isinstance(change["justification"], str) and change["justification"].strip(),
+                 f"{where}: {change['stage']} needs a justification")
 
 
 def _check_environment_block(block: Any, relative: str) -> None:
@@ -180,7 +252,15 @@ def environment_sha256(python: str, distributions: list[str]) -> str:
     return canonical_sha256({"python": python, "distributions": sorted(set(distributions))})
 
 
-def _role_allows(role: str, path: str, record_path: str) -> bool:
+def _role_allows(role: str, path: str, record_path: str,
+                 record: Mapping[str, Any] | None = None) -> bool:
+    record = record or {}
+    if role == "production_configuration":
+        return path == PRODUCTION_CONFIG_PATH and bool(record.get("configuration_changes"))
+    if role == "prior_amendment_record":
+        return path == (record.get("prior_amendment") or {}).get("record_path")
+    if role == "offline_tooling":
+        return path.startswith(OFFLINE_TOOLING_PREFIX)
     if role == "analysis_reducer":
         return path in REDUCER_PATHS
     if role == "orchestration_provenance":
@@ -223,7 +303,7 @@ def verify_code_change(repository: Path, record: Mapping[str, Any], record_path:
     verified = {}
     for path, entry in sorted(declared.items()):
         role = entry.get("role") if isinstance(entry, dict) else None
-        _require(role in ROLES and _role_allows(role, path, record_path),
+        _require(role in ROLES and _role_allows(role, path, record_path, record),
                  f"{path}: role {role!r} is not permitted for this path")
         blob = _git(repository, "rev-parse", f"{git['commit']}:{path}")
         _require(blob.returncode == 0, f"{path} is deleted at HEAD; deletions are not amendments")
@@ -243,8 +323,54 @@ def verify_code_change(repository: Path, record: Mapping[str, Any], record_path:
 # ===================================================================== identity
 
 
+def verify_configuration_change(repository: Path, record: Mapping[str, Any],
+                                stored: Mapping[str, Any], config_path: Path,
+                                live_config: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The live configuration is exactly the parent's plus the declared additions."""
+
+    import copy
+
+    from e3sse.production.run_identity import scientific_config_view
+
+    try:
+        relative = Path(config_path).resolve().relative_to(
+            Path(repository).resolve()).as_posix()
+    except ValueError as exc:
+        raise AmendmentError(f"production configuration {config_path} is outside the "
+                             "repository") from exc
+    _require(relative == PRODUCTION_CONFIG_PATH,
+             f"a configuration amendment applies to {PRODUCTION_CONFIG_PATH}, not {relative}")
+    shown = _git(repository, "show", f"{record['parent_run']['git_commit']}:{relative}")
+    _require(shown.returncode == 0, f"{relative} is not in the parent commit")
+    parent_config = json.loads(shown.stdout)
+    identity = stored["scientific_identity"]
+    _require(canonical_sha256(scientific_config_view(parent_config))
+             == identity.get(CONFIGURATION_COMPONENT),
+             f"{relative} at the parent commit does not hash to the parent run's "
+             f"{CONFIGURATION_COMPONENT}")
+    expected = copy.deepcopy(parent_config)
+    entries = {stage["name"]: stage for stage in expected["stages"]}
+    applied = []
+    for change in record["configuration_changes"]:
+        stage = entries.get(change["stage"])
+        _require(stage is not None, f"configuration change names unknown stage "
+                 f"{change['stage']}")
+        before = list(stage.get("outcome_access", []))
+        present = sorted(set(change["add"]) & set(before))
+        _require(not present, f"{change['stage']} already declares {present}")
+        stage["outcome_access"] = before + list(change["add"])
+        applied.append({"stage": change["stage"], "field": "outcome_access",
+                        "parent": before, "amended": stage["outcome_access"]})
+    _require(dict(live_config) == expected,
+             f"{relative} differs from the parent configuration plus the declared "
+             "configuration_changes; nothing else in it may change")
+    return applied
+
+
 def verify_parent_identity(stored: Mapping[str, Any], live: Mapping[str, Any],
-                           record: Mapping[str, Any]) -> tuple[list[str], list[str]]:
+                           record: Mapping[str, Any], *,
+                           configuration_verified: bool = False
+                           ) -> tuple[list[str], list[str]]:
     """The stored parent identity is the recorded one; every non-code component equals
     the live one, except a declared project environment whose parent and executor
     hashes match.  Returns (components equal to the parent, components amended)."""
@@ -268,6 +394,9 @@ def verify_parent_identity(stored: Mapping[str, Any], live: Mapping[str, Any],
                  f"live project environment {live.get(ENVIRONMENT_COMPONENT)} is not the "
                  f"declared executor environment {environment['executor_sha256']}")
         amended.append(ENVIRONMENT_COMPONENT)
+    if record.get("configuration_changes"):
+        _require(configuration_verified, "declared configuration changes were not verified")
+        amended.append(CONFIGURATION_COMPONENT)
     keys = sorted((set(identity) | set(live)) - set(amended))
     differing = [key for key in keys if identity.get(key) != live.get(key)]
     _require(not differing, "live scientific identity differs from the parent run outside "
@@ -280,7 +409,9 @@ def verify_stage_partition(graph: Any, record: Mapping[str, Any]) -> tuple[list[
     """(inherited, re-executed): disjoint, dependency-closed, covering every stage."""
 
     stages = graph.stages
-    inherited, roots = set(record["inherited_stages"]), set(record["reexecuted_from"])
+    prior = (record.get("prior_amendment") or {}).get("stages", [])
+    inherited = set(record["inherited_stages"]) | set(prior)
+    roots = set(record["reexecuted_from"])
     unknown = sorted((inherited | roots) - set(stages))
     _require(not unknown, f"amendment names unknown stages {unknown}")
     open_dependencies = sorted({f"{name} -> {dep}" for name in inherited
@@ -305,23 +436,27 @@ def verify_stage_partition(graph: Any, record: Mapping[str, Any]) -> tuple[list[
 # ===================================================================== evidence
 
 
-def defect_evidence(run_dir: Path, parent_run_id: str, stages: set[str]) -> list[dict[str, Any]]:
-    """Parent invocations in which a re-executed stage failed (evidence, not identity).
+def defect_evidence(run_dir: Path, run_ids: str | set[str],
+                    stages: set[str]) -> list[dict[str, Any]]:
+    """Invocations of the parent (or of a prior amendment execution) in which a
+    re-executed stage failed (evidence, not identity).
 
     Kept out of the binding: a later invocation of the frozen code or another mount
     path would change it, and it decides nothing.  Snapshotted once per execution.
     """
 
+    run_ids = {run_ids} if isinstance(run_ids, str) else set(run_ids)
     evidence = []
     for path in sorted((run_dir / "invocations").glob("*.json")):
         invocation = _load_json(path)
-        if invocation.get("run_id") != parent_run_id:
+        if invocation.get("run_id") not in run_ids:
             continue
         for result in invocation.get("results", []):
             if result.get("stage") not in stages or result.get("outcome") in (
                     "completed", "reused", "blocked_by_dependency"):
                 continue
             entry = {"invocation": path.relative_to(run_dir).as_posix(),
+                     "run_id": invocation.get("run_id"),
                      "invocation_sha256": file_sha256(path), "stage": result["stage"],
                      "outcome": result["outcome"], "detail": result.get("detail")}
             match = re.search(r"\(log ([^()]+)\)$", str(result.get("detail", "")))
@@ -350,6 +485,10 @@ class Amendment:
     binding_sha256: str
     inherited: frozenset[str]
     reexecuted: frozenset[str]
+    # Stages inherited from a prior amendment execution (a subset of ``inherited``).
+    prior_stages: frozenset[str] = frozenset()
+    prior_execution_id: str | None = None
+    prior_binding_sha256: str | None = None
 
     @property
     def amendment_id(self) -> str:
@@ -375,23 +514,105 @@ class Amendment:
                 "executor_git_tree": identity["executor_git_tree"]}
 
     def provenance(self, stage: str) -> str:
+        if stage in self.prior_stages:
+            return "inherited_amended"
         return "inherited_frozen" if stage in self.inherited else "amended"
+
+    def defect_run_ids(self) -> set[str]:
+        return {self.parent_run_id} | ({self.prior_execution_id} if self.prior_execution_id
+                                        else set())
+
+
+def _verify_prior(repository: Path, record: Mapping[str, Any], run_dir: Path,
+                  reexecuted: list[str]) -> dict[str, Any]:
+    """The prior amendment execution's binding, record and completed stages."""
+
+    prior = record["prior_amendment"]
+    path = run_dir / AMENDMENTS_DIRECTORY / f"{prior['execution_id']}.json"
+    _require(path.is_file() and file_sha256(path) == prior["binding_sha256"],
+             f"prior amendment binding {path} is missing or not the declared one")
+    binding = _load_json(path)
+    _require(binding.get("schema_version") == AMENDMENT_BINDING_SCHEMA
+             and binding.get("amendment_execution_id") == prior["execution_id"]
+             and binding.get("parent_run", {}).get("run_id") == record["parent_run"]["run_id"]
+             and binding.get("amendment_record_path") == prior["record_path"],
+             f"{path} is not a binding of execution {prior['execution_id']} of this parent "
+             f"for {prior['record_path']}")
+    current = _load_json(Path(repository) / prior["record_path"])
+    _require(canonical_sha256(current) == canonical_sha256(binding["amendment_record"]),
+             f"{prior['record_path']} changed since execution {prior['execution_id']}")
+    missing = sorted(set(prior["stages"]) - set(binding.get("reexecuted_stages", [])))
+    _require(not missing, f"execution {prior['execution_id']} did not execute {missing}")
+    overlap = sorted(set(prior["stages"]) & set(reexecuted))
+    _require(not overlap, f"prior stages {overlap} would be re-executed")
+    tag_sha = canonical_sha256(binding)
+    originals = {}
+    for name in sorted(prior["stages"]):
+        completion = run_dir / name / "stage_completion.json"
+        _require(completion.is_file(), f"prior amendment stage {name} has no completion record")
+        stored = _load_json(completion)
+        tag = stored.get("amendment") or {}
+        _require(stored.get("schema_version") == AMENDED_COMPLETION_SCHEMA
+                 and stored.get("amendment_execution_id") == prior["execution_id"]
+                 and tag.get("amendment_execution_id") == prior["execution_id"]
+                 and tag.get("amendment_binding_sha256") == tag_sha,
+                 f"{completion} was not completed by execution {prior['execution_id']}")
+        originals[name] = file_sha256(completion)
+    return {"execution_id": prior["execution_id"], "binding_sha256": prior["binding_sha256"],
+            "binding_canonical_sha256": tag_sha, "record_path": prior["record_path"],
+            "stages": sorted(prior["stages"]), "completion_sha256": originals}
 
 
 def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
-            live_identity: Mapping[str, Any], graph: Any, run_root: Path) -> Amendment:
-    """Validate everything an amendment needs before anything is read or written."""
+            live_identity: Mapping[str, Any], graph: Any, run_root: Path,
+            config_path: Path | None = None,
+            live_config: Mapping[str, Any] | None = None) -> Amendment:
+    """Validate everything an amendment needs before anything is read or written.
 
+    A malformed record, binding, completion record or configuration is refused as an
+    ``AmendmentError``, never a crash.
+    """
+
+    try:
+        return _prepare(repository, record_file, git=git, live_identity=live_identity,
+                        graph=graph, run_root=run_root, config_path=config_path,
+                        live_config=live_config)
+    except AmendmentError:
+        raise
+    except (OSError, KeyError, TypeError, AttributeError, ValueError) as exc:
+        raise AmendmentError(f"amendment cannot be verified: {type(exc).__name__}: {exc}") from exc
+
+
+def _prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
+             live_identity: Mapping[str, Any], graph: Any, run_root: Path,
+             config_path: Path | None, live_config: Mapping[str, Any] | None) -> Amendment:
     record, record_path = load_record(record_file, repository)
     changed = verify_code_change(repository, record, record_path, git)
     parent_run_id = record["parent_run"]["run_id"]
     run_dir = run_root / parent_run_id
     identity_path = run_dir / "run_identity.json"
     _require(identity_path.is_file(), f"parent run {run_dir} has no run_identity.json")
-    compared, amended = verify_parent_identity(_load_json(identity_path), live_identity, record)
+    stored = _load_json(identity_path)
+    configuration = None
+    if record.get("configuration_changes"):
+        _require(config_path is not None and live_config is not None,
+                 "a configuration amendment needs the live production configuration")
+        configuration = verify_configuration_change(repository, record, stored, config_path,
+                                                    live_config)
+    compared, amended = verify_parent_identity(stored, live_identity, record,
+                                               configuration_verified=configuration is not None)
     inherited, reexecuted = verify_stage_partition(graph, record)
-    originals = {}
+    changed_stages = sorted({c["stage"] for c in record.get("configuration_changes") or []}
+                            - set(reexecuted))
+    _require(not changed_stages, f"configuration changes touch stages that are not "
+             f"re-executed: {changed_stages}")
+    prior = (_verify_prior(repository, record, run_dir, reexecuted)
+             if record.get("prior_amendment") else None)
+    prior_stages = set(prior["stages"]) if prior else set()
+    originals = dict(prior["completion_sha256"]) if prior else {}
     for name in inherited:
+        if name in prior_stages:
+            continue
         path = run_dir / name / "stage_completion.json"
         _require(path.is_file(), f"inherited stage {name} lacks an original completion record "
                  "in the parent run; it would have to be recomputed, which an amendment refuses")
@@ -408,7 +629,7 @@ def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
     execution_id = canonical_sha256(execution_identity)[:EXECUTION_ID_LENGTH]
     binding = {
         "schema_version": AMENDMENT_BINDING_SCHEMA,
-        "classification": CLASSIFICATION,
+        "classification": record["classification"],
         "amendment_execution_id": execution_id,
         "execution_identity": execution_identity,
         "executor_scientific_identity": dict(live_identity),
@@ -423,10 +644,17 @@ def prepare(repository: Path, record_file: Path, *, git: Mapping[str, Any],
         "inherited_completion_sha256": originals,
         "reexecuted_stages": reexecuted,
     }
+    if configuration is not None:
+        binding["verified_configuration_changes"] = configuration
+    if prior is not None:
+        binding["prior_amendment"] = prior
     return Amendment(record=record, record_path=record_path, parent_run_id=parent_run_id,
                      execution_identity=execution_identity, execution_id=execution_id,
                      binding=binding, binding_sha256=canonical_sha256(binding),
-                     inherited=frozenset(inherited), reexecuted=frozenset(reexecuted))
+                     inherited=frozenset(inherited), reexecuted=frozenset(reexecuted),
+                     prior_stages=frozenset(prior_stages),
+                     prior_execution_id=prior["execution_id"] if prior else None,
+                     prior_binding_sha256=prior["binding_canonical_sha256"] if prior else None)
 
 
 # ===================================================================== disclosure

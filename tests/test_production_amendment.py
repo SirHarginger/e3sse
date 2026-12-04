@@ -109,15 +109,21 @@ def _record(parent: dict, changed: dict, **overrides) -> dict:
 class Universe:
     """Parent run at a frozen commit, then an amending commit with its record."""
 
-    def __init__(self, root: Path, *, parent_fails: tuple[str, ...] = ("estimate",)) -> None:
+    def __init__(self, root: Path, *, parent_fails: tuple[str, ...] = ("estimate",),
+                 layout_in_repo: bool = False) -> None:
         self.repo = root / "repo"
         self.repo.mkdir(parents=True)
         _git(self.repo, "init", "-q", "-b", "main")
         _git(self.repo, "config", "user.email", "test@example.invalid")
         _git(self.repo, "config", "user.name", "test")
+        if layout_in_repo:  # configs/production_execution.json is then a tracked file
+            self.config = make_layout(self.repo, stages=_stages())
+            (self.repo / ".gitignore").write_text(
+                "/data/\n/outputs/\n/logs/\n/scratch/\n/venvs/\n/checkpoint_map.json\n")
         self.parent_commit = _commit(self.repo, {REDUCER: "frozen reducer\n",
                                                  "tests/test_x.py": "x = 1\n"}, "frozen")
-        self.config = make_layout(root / "layout", stages=_stages())
+        if not layout_in_repo:
+            self.config = make_layout(root / "layout", stages=_stages())
         self.calls: list[str] = []
         self.parent_adapters = adapters(counting=CountingAdapter(self.calls),
                                         estimate_like=CountingAdapter(self.calls, fail=True))
@@ -690,3 +696,228 @@ def test_estimate_disclosure_publishes_environment_invariance_or_blocks(
         orchestrator.amendment_disclosure(ctx, stage, other)
     assert blocked.value.outcome == orchestrator.VALIDATION_FAILURE
     assert "statistics units differ" in str(blocked.value)
+
+
+# ------------------------------------------------- chained and configuration amendments
+
+SECOND = "configs/amendments/synthetic-second.json"
+NONPATH = "mplitrj_nonpath_dft_force"
+CONFIG = "configs/production_execution.json"
+
+
+def _role_of(name: str) -> str:
+    return {REDUCER: "analysis_reducer", RECORD: "prior_amendment_record",
+            CONFIG: "production_configuration"}.get(name, "test")
+
+
+def _amend_second(u: Universe, files: dict[str, str] | None = None, **overrides) -> Path:
+    """A second record at HEAD: every path changed since the frozen commit, declared."""
+
+    if files:
+        _commit(u.repo, files, "second change")
+    names = _git(u.repo, "diff", "--name-only", u.parent_commit, "HEAD").split()
+    changed = {name: {"role": _role_of(name),
+                      "git_blob": _git(u.repo, "rev-parse", f"HEAD:{name}")} for name in names}
+    changed[SECOND] = {"role": "amendment_record", "git_blob": None}
+    record = _record(u.parent, changed, amendment_id="synthetic-second",
+                     **{"inherited_stages": INHERITED, "reexecuted_from": ["pilot"],
+                        **overrides})
+    if record.get("configuration_changes"):
+        record["classification"] = am.DECLARATION_CLASSIFICATION
+    _commit(u.repo, {SECOND: json.dumps(record, indent=2)}, "second amendment")
+    return u.repo / SECOND
+
+
+def _prior(u: Universe, first, stages=("estimate",), **overrides) -> dict:
+    from e3sse.production.run_identity import file_sha256
+
+    return {"execution_id": first.run_id,
+            "binding_sha256": file_sha256(first.amendment.binding_path(u.run_dir)),
+            "record_path": RECORD, "stages": list(stages), **overrides}
+
+
+def _first_execution(u: Universe):
+    first = u.context(u.amended_adapters, amendment=u.amend(), resume=True)
+    execute(first, "estimate", u.amended_adapters)
+    return first
+
+
+def test_second_amendment_inherits_the_first_execution_and_runs_only_the_rest(
+        tmp_path, fake_freeze, monkeypatch):
+    monkeypatch.setattr(orchestrator, "collect_preflight", lambda ctx, rehash_datasets: [])
+    u = Universe(tmp_path)
+    first = _first_execution(u)
+    estimate = (u.run_dir / "estimate" / "stage_completion.json").read_bytes()
+    before = u.snapshot()
+    ctx = u.context(u.amended_adapters, resume=True,
+                    amendment=_amend_second(u, prior_amendment=_prior(u, first)))
+    assert ctx.run_id not in (first.run_id, u.parent_run_id)
+    assert ctx.amendment.provenance("estimate") == "inherited_amended"
+    plan = dry_run_plan(ctx, "all", u.amended_adapters)
+    assert {s["name"]: s["provenance"] for s in plan["stages"]}["estimate"] == "inherited_amended"
+    assert plan["amendment"]["inherited_from_prior_amendment"] == ["estimate"]
+
+    calls = len(u.calls)
+    outcomes = _outcomes(execute(ctx, "all", u.amended_adapters))
+    assert all(outcomes[name] == REUSED for name in [*INHERITED, "estimate"])
+    assert outcomes["pilot"] == COMPLETED
+    assert u.calls[calls:] == ["pilot"]  # nothing inherited ran again
+    assert (u.run_dir / "estimate" / "stage_completion.json").read_bytes() == estimate
+    assert u.snapshot() == before
+    pilot = json.loads((u.run_dir / "pilot" / "stage_completion.json").read_text())
+    assert pilot["amendment_execution_id"] == ctx.run_id
+    assert pilot["parent_run_id"] == u.parent_run_id
+    assert pilot["dependency_provenance"] == {"estimate": "inherited_amended"}
+    binding = json.loads(ctx.amendment.binding_path(u.run_dir).read_text())
+    assert binding["prior_amendment"]["execution_id"] == first.run_id
+    assert set(binding["inherited_completion_sha256"]) == {*INHERITED, "estimate"}
+    again = execute(u.context(u.amended_adapters, resume=True,
+                              amendment=u.repo / SECOND), "all", u.amended_adapters)
+    assert set(_outcomes(again).values()) == {REUSED}
+
+
+def test_prior_amendment_must_be_the_verified_unchanged_execution(tmp_path, fake_freeze):
+    u = Universe(tmp_path)
+    first = _first_execution(u)
+    wrong = _amend_second(u, prior_amendment=_prior(u, first, binding_sha256="0" * 64))
+    with pytest.raises(am.AmendmentError, match="missing or not the declared one"):
+        u.context(u.amended_adapters, amendment=wrong, resume=True)
+    overlap = _amend_second(u, prior_amendment=_prior(u, first, stages=("estimate", "pilot")))
+    with pytest.raises(am.AmendmentError, match="inherited and re-executed: \\['pilot'\\]"):
+        u.context(u.amended_adapters, amendment=overlap, resume=True)
+    clash = _amend_second(u, prior_amendment=_prior(u, first, stages=("freeze",)))
+    with pytest.raises(am.AmendmentError, match="disjoint from inherited_stages"):
+        u.context(u.amended_adapters, amendment=clash, resume=True)
+    # The first record edited after its execution: its content no longer matches the binding.
+    data = json.loads((u.repo / RECORD).read_text())
+    data["defect"] = "rewritten afterwards"
+    edited = _amend_second(u, {RECORD: json.dumps(data, indent=2)},
+                           prior_amendment=_prior(u, first))
+    with pytest.raises(am.AmendmentError, match="changed since execution"):
+        u.context(u.amended_adapters, amendment=edited, resume=True)
+
+
+def test_prior_stage_record_must_belong_to_the_prior_execution(tmp_path, fake_freeze):
+    u = Universe(tmp_path)
+    first = _first_execution(u)
+    record = _amend_second(u, prior_amendment=_prior(u, first))
+    ctx = u.context(u.amended_adapters, amendment=record, resume=True)
+    completion = u.run_dir / "estimate" / "stage_completion.json"
+    data = json.loads(completion.read_text())
+    data["amendment"]["amendment_binding_sha256"] = "f" * 64
+    os.chmod(completion, 0o644)
+    completion.write_text(json.dumps(data))
+    with pytest.raises(StaleStageError):
+        execute(ctx, "all", u.amended_adapters)
+    with pytest.raises(am.AmendmentError, match="was not completed by execution"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+
+
+def _parent_config(u: Universe) -> dict:
+    return json.loads(_git(u.repo, "show", f"{u.parent_commit}:{CONFIG}"))
+
+
+def _pilot_access(u: Universe, kinds: list[str], **edits) -> str:
+    config = _parent_config(u)
+    pilot = next(entry for entry in config["stages"] if entry["name"] == "pilot")
+    pilot["outcome_access"] = list(pilot.get("outcome_access", [])) + kinds
+    pilot.update(edits)
+    return json.dumps(config, indent=2)
+
+
+def _change(stage="pilot", add=(NONPATH,)) -> list[dict]:
+    return [{"stage": stage, "field": "outcome_access", "add": list(add),
+             "justification": "the frozen protocol prescribes this read"}]
+
+
+def test_configuration_change_adds_exactly_the_declared_outcome_access(
+        tmp_path, fake_freeze):
+    u = Universe(tmp_path, layout_in_repo=True)
+    first = _first_execution(u)
+    before = u.snapshot()
+    record = _amend_second(u, {CONFIG: _pilot_access(u, [NONPATH])},
+                           prior_amendment=_prior(u, first), configuration_changes=_change())
+    ctx = u.context(u.amended_adapters, amendment=record, resume=True)
+    binding = ctx.amendment.binding
+    assert binding["verified_configuration_changes"] == [
+        {"stage": "pilot", "field": "outcome_access", "parent": [], "amended": [NONPATH]}]
+    assert binding["identity_components_amended"] == [
+        "git_commit", "git_tree", "production_config_scientific_sha256"]
+    assert ctx.graph.stages["pilot"].outcome_access == (NONPATH,)
+    outcomes = _outcomes(execute(ctx, "all", u.amended_adapters))
+    assert outcomes["pilot"] == COMPLETED and outcomes["estimate"] == REUSED
+    assert u.snapshot() == before
+
+
+def test_configuration_change_is_refused_unless_exact_declared_and_permitted(
+        tmp_path, fake_freeze, monkeypatch):
+    from e3sse.production import stage_graph
+
+    u = Universe(tmp_path, layout_in_repo=True)
+    first = _first_execution(u)
+    prior = _prior(u, first)
+    # An edit of the configuration without a declaration.
+    record = _amend_second(u, {CONFIG: _pilot_access(u, [NONPATH])}, prior_amendment=prior)
+    with pytest.raises(am.AmendmentError, match="production_configuration' is not permitted"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+    # Anything else in the file changed as well (even prose outside the scientific view).
+    record = _amend_second(u, {CONFIG: _pilot_access(u, [NONPATH], description="edited")},
+                           prior_amendment=prior, configuration_changes=_change())
+    with pytest.raises(am.AmendmentError, match="differs from the parent configuration plus"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+    # A kind the frozen leakage map does not permit the stage.
+    record = _amend_second(u, {CONFIG: _pilot_access(u, [stage_graph.EVALUATION_BARRIERS])},
+                           prior_amendment=prior,
+                           configuration_changes=_change(add=[stage_graph.EVALUATION_BARRIERS]))
+    # Refused by stage-graph validation of the live configuration, before the amendment.
+    with pytest.raises(stage_graph.StageGraphError, match="may not read"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+    with pytest.raises(am.AmendmentError, match="frozen leakage map does not permit"):
+        am._check_configuration_changes(_change(add=[stage_graph.EVALUATION_BARRIERS]), "r")
+    # A change to a stage the amendment inherits.
+    monkeypatch.setitem(stage_graph.PERMITTED_OUTCOME_ACCESS, "weight_slice_ml_neb",
+                        frozenset({stage_graph.TRAIN_FORCES}))
+    config = _parent_config(u)
+    for entry in config["stages"]:
+        if entry["name"] == "weight_slice_ml_neb":
+            entry["outcome_access"] = [stage_graph.TRAIN_FORCES]
+    record = _amend_second(u, {CONFIG: json.dumps(config, indent=2)}, prior_amendment=prior,
+                           configuration_changes=_change("weight_slice_ml_neb",
+                                                         [stage_graph.TRAIN_FORCES]))
+    with pytest.raises(am.AmendmentError, match="not re-executed"):
+        u.context(u.amended_adapters, amendment=record, resume=True)
+
+
+def test_checked_in_second_record_matches_the_graph_and_the_frozen_leakage_map():
+    from production_fixtures import REPOSITORY
+
+    from e3sse.production.stage_graph import PERMITTED_OUTCOME_ACCESS, build_stage_graph
+
+    path = REPOSITORY / "configs" / "amendments" / "production-outcome-access-declarations.json"
+    record, relative = am.load_record(path, REPOSITORY)
+    config = json.loads((REPOSITORY / CONFIG).read_text())
+    graph = build_stage_graph(config["stages"], known_adapters=orchestrator.DEFAULT_ADAPTERS)
+    inherited, reexecuted = am.verify_stage_partition(graph, record)
+    assert {"estimate", "family_scale", "weight_slice_ml_neb", "freeze"} <= set(inherited)
+    assert {"pilot", "transfer", "publication"} <= set(reexecuted)
+    assert record["prior_amendment"]["stages"] == ["estimate", "family_scale"]
+    for change in record["configuration_changes"]:
+        assert set(change["add"]) <= PERMITTED_OUTCOME_ACCESS[change["stage"]]
+        assert change["stage"] in reexecuted
+        assert set(change["add"]) <= set(graph.stages[change["stage"]].outcome_access)
+    for name, entry in record["changed_paths"].items():
+        assert am._role_allows(entry["role"], name, relative, record), name
+
+
+def test_malformed_prior_or_configuration_is_refused_not_a_crash(tmp_path, fake_freeze):
+    u = Universe(tmp_path)
+    first = _first_execution(u)
+    missing = _amend_second(u, prior_amendment=_prior(
+        u, first, record_path="configs/amendments/absent.json"))
+    with pytest.raises(am.AmendmentError):
+        u.context(u.amended_adapters, amendment=missing, resume=True)
+    malformed = _amend_second(u, prior_amendment=_prior(u, first), configuration_changes=[
+        {"stage": ["unhashable"], "field": "outcome_access", "add": [NONPATH],
+         "justification": "j"}])
+    with pytest.raises(am.AmendmentError, match="malformed amendment record"):
+        u.context(u.amended_adapters, amendment=malformed, resume=True)
