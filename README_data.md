@@ -1,7 +1,7 @@
-# E3-SSE data acquisition
+# Data acquisition
 
 ```bash
-pip install -e .
+pip install -e ".[data]"
 python scripts/fetch_data.py --dry-run --all
 python scripts/fetch_data.py --all
 PYTHONPATH=src python scripts/check_g0.py --config configs/local.json --resume
@@ -27,7 +27,7 @@ PYTHONPATH=src python scripts/check_g0.py --config configs/local.json --resume
 
 **Liverpool Ionics Dataset (manual):** open https://pcwww.liv.ac.uk/~msd30/lmds/LiIonDatabase.html,
 accept the terms of use, download the CSV into `data/manual/`, then run
-`python fetch_data.py --only LiverpoolIonics`. The script copies it into `data/raw/` and records it in the manifest.
+`python scripts/fetch_data.py --only LiverpoolIonics`. The script copies it into `data/raw/` and records it in the manifest.
 
 **Layout:** `data/downloads/` (transient zips), `data/raw/` (read-only), `data/manual/` (hand-downloaded
 originals), `data/manifest.json` (URL, md5, SHA-256, UTC time, status for every item).

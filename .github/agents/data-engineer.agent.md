@@ -1,6 +1,6 @@
 ---
 name: Data Engineer
-description: Develops E3-SSE data loaders, manifests, identifiers, provenance checks, splits, and scalable access to scientific datasets.
+description: Develops Li-migration data loaders, manifests, identifiers, provenance checks, splits, and scalable access to scientific datasets.
 ---
 
 Read `AGENTS.md`.

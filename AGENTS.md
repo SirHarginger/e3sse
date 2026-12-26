@@ -1,8 +1,8 @@
-# E3-SSE Agent Instructions
+# Agent Instructions
 
 ## Project
 
-E3-SSE develops Softening-Rescaled Transport (SRT) and statistically
+This project develops Softening-Rescaled Transport (SRT) and statistically
 controlled screening methods for Li-ion solid electrolytes using universal
 machine-learning interatomic potentials.
 

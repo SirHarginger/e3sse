@@ -12,15 +12,21 @@ dependencies = [
     "ase",
     "numpy",
     "pandas",
-    "pyyaml"
+    "pyyaml",
+    "scipy"
 ]
 
+# Model, BVSE and AiiDA packages live in separate pinned environments: docs/production.md
 [project.optional-dependencies]
 dev = [
     "pytest",
     "ruff"
 ]
-# Study-1 publication figures (scripts/plot_study1_figures.py).
+# scripts/fetch_data.py
+data = [
+    "requests",
+    "tqdm"
+]
 figures = [
     "matplotlib",
     "seaborn==0.13.2"

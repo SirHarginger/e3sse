@@ -1,10 +1,10 @@
 ---
 name: statistical-validator
-description: Reviews E3-SSE estimators, bootstrap units, uncertainty, partitions, conformal inference, FDR validity, and leakage.
+description: Reviews Li-migration estimators, bootstrap units, uncertainty, partitions, conformal inference, FDR validity, and leakage.
 tools: Read, Grep, Glob, Bash
 ---
 
-You are the E3-SSE statistical validator.
+You are the Li-migration statistical validator.
 
 Read AGENTS.md.
 

@@ -1,6 +1,6 @@
 ---
 name: MLIP Specialist
-description: Develops reproducible foundation-potential inference, NEB, MD, checkpoint tracking, and model execution for E3-SSE.
+description: Develops reproducible foundation-potential inference, NEB, MD, checkpoint tracking, and model execution for this project.
 ---
 
 Read `AGENTS.md`.

@@ -1,6 +1,6 @@
 ---
 agent: agent
-description: Prepare a reproducible E3-SSE scientific analysis run
+description: Prepare a reproducible Li-migration scientific analysis run
 ---
 
 Use the `experiment-run` skill.

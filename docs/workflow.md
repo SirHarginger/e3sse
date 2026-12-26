@@ -1,10 +1,7 @@
-# E3-SSE Development Workflow
+# Development Workflow
 
-The project uses the same repository name everywhere:
-
-- Local VS Code workspace: `e3sse`
-- GitHub: `github.com/SirHarginger/e3sse`
-- Server: `/srv/ben/e3sse`
+`$E3SSE_ROOT` is the storage root written in `configs/server.json`; see
+[production.md](production.md#storage-root).
 
 ## Workflow
 
@@ -21,7 +18,7 @@ The project uses the same repository name everywhere:
 After pushing and merging the validated commit, run:
 
 ```bash
-cd /srv/ben/e3sse
+cd "$E3SSE_ROOT"
 git status
 git pull --ff-only
 git rev-parse HEAD
@@ -43,8 +40,8 @@ but about 12 GiB of free RAM: start at 8 workers, and try 12 only if memory stay
 stable. MPLiTrj runtime is bounded by its largest file
 (`execution.longest_unit` in the report).
 
-The command reads `/srv/ben/e3sse/data/raw` and, read-only,
-`/srv/ben/e3sse/data/downloads/MPLiTrj_raw.zip`, and writes only below the
+The command reads `$E3SSE_ROOT/data/raw` and, read-only,
+`$E3SSE_ROOT/data/downloads/MPLiTrj_raw.zip`, and writes only below the
 configured `outputs_root`. It requires `ase` in the environment. Re-running with `--resume` reuses completed
 per-dataset checkpoints only when their input fingerprint matches.
 
@@ -179,7 +176,7 @@ exactly, substituting that commit's full SHA (a commit cannot contain its own
 SHA, so it is pinned on the command line and recorded in `resolved_config.json`):
 
 ```bash
-cd /srv/ben/e3sse
+cd "$E3SSE_ROOT"
 git checkout <REVIEWED_COMMIT_SHA>
 PYTHONPATH=src python scripts/build_protocol_freeze.py \
   --config configs/protocol_freeze.json --git-sha <REVIEWED_COMMIT_SHA> --resume
@@ -278,11 +275,11 @@ production run fixes it.
   in the model's environment.  This is operational and not a smoke-test rerun:
 
   ```bash
-  TMPDIR=/srv/ben/e3sse/scratch PYTHONPATH=src ~/.venvs/<env>/bin/python \
+  TMPDIR=$E3SSE_ROOT/scratch PYTHONPATH=src ~/.venvs/<env>/bin/python \
     scripts/probe_model_worker_memory.py --config configs/protocol_freeze.json \
     --model <canonical_name> --checkpoint <path> --min-atoms <largest frame atoms> \
     --threads-per-worker <t> --output outputs/execution_resources \
-    --protected-root /srv/ben/e3sse/data --resume
+    --protected-root $E3SSE_ROOT/data --resume
   ```
 
   Take `--min-atoms` from atom counts in the frozen input manifest, never from DFT
@@ -358,11 +355,9 @@ Prerequisites:
 - the five frozen model runtimes `~/.venvs/<env>` from the production runtime table;
 - the project `.venv` with the `figures` extra: `pip install -e ".[figures]"`, which pins
   seaborn 0.13.2;
-- a server-local checkpoint map,
-  `/srv/ben/e3sse/outputs/model_checkpoints/checkpoint_map.json`, of the form
-  `{"<canonical_name>": "<path>"}`.  It names the same checkpoint paths that were used
-  for the smoke tests.  Paths are operational.  Each checkpoint is SHA-256-verified
-  against the registry before it is loaded.
+- the checkpoint inventory `$E3SSE_ROOT/outputs/model_checkpoints/checkpoint_inventory.json`,
+  written by `scripts/inventory_model_checkpoints.py`.  Paths are operational.  Each
+  checkpoint is SHA-256-verified against the registry before it is loaded.
 
 Outcome seal.  Inference reads DFT forces and energies, and analysis reads statistics
 derived from them, so both call `contracts.require_outcome_access(role="train")`
@@ -455,8 +450,8 @@ count, host and Git SHA are recorded but are not part of that identity.
 Server sequence (run as the project user, clean worktree at the reviewed commit):
 
 ```bash
-cd /srv/ben/e3sse
-export PYTHONPATH=src TMPDIR=/srv/ben/e3sse/scratch
+cd "$E3SSE_ROOT"
+export PYTHONPATH=src TMPDIR=$E3SSE_ROOT/scratch
 .venv/bin/python scripts/run_study1_softening_atlas.py plan
 .venv/bin/python scripts/run_study1_softening_atlas.py index-frames --resume
 .venv/bin/python scripts/run_study1_softening_atlas.py probe --all-models

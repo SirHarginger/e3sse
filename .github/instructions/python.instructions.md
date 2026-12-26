@@ -1,5 +1,5 @@
 ---
-description: E3-SSE Python implementation and testing rules
+description: Li-migration Python implementation and testing rules
 applyTo: "**/*.py"
 ---
 

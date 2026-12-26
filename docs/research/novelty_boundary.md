@@ -1,6 +1,6 @@
-# E3-SSE novelty boundary
+# Novelty boundary
 
-What prior work established, and what E3-SSE newly tests. No "first" claim is made
+What prior work established, and what this work newly tests. No "first" claim is made
 until the full-text verification below is complete. Every checkmark in the
 manuscript's prior-work table must cite the paper's own text, not its abstract.
 
@@ -16,6 +16,10 @@ manuscript's prior-work table must cite the paper's own text, not its abstract.
 | Wong & Yang, arXiv:2603.10159 (JCTC 2026) | abstract only | unverified beyond abstract |
 | OMat24 (Barros-Luque et al. 2026), MatPES (Kaplan et al. 2025), Bai et al. JCIM 2025, Jin & Candès JMLR 2023, Li & Walsh (preprint) | not read in this pass | unverified |
 | `E3-SSE_intro_literature-sent to the team.docx` | — | supporting source not locally available during this implementation pass; claims depending on it alone remain unconfirmed |
+| Moerman et al., arXiv:2610.14392; Amirian et al. (FP-DeErr), arXiv:2609.05714; CrystalJev, arXiv:2610.06985 | relevant sections, 2026-12-25 | verified for the claims below |
+| AuditMatML, arXiv:2612.20220 | read through a page summary, 2026-12-25 | partly verified |
+| Warford et al., MLST 7, 035033 (2026) | abstract only | unverified beyond abstract |
+| Hennhöfer & Preisach, arXiv:2603.23205; Guo et al., arXiv:2601.10938; Bheemaguli et al., arXiv:2512.03642 | keyword search of the full text, 2026-12-26: no barrier correction, no division by oxidation state | verified for these points |
 
 ## Established by prior work (not claimed)
 
@@ -26,9 +30,12 @@ manuscript's prior-work table must cite the paper's own text, not its abstract.
 - ρ_F = |sin θ| = sqrt(1 − uncentred R²) of the zero-intercept parity fit (standard statistic).
 - Feature-space kNN/KDE applicability domains (Schultz et al.). Latent-space atypicality as a failure signal in uMLIPs (Wong & Yang; Li & Walsh, to verify).
 - Risk–coverage curves and AURC (Geifman et al.).
+- Dividing nebDFT2k by the presence of Hubbard-U elements, with a 62-80 meV shift for MACE models (Moerman et al.).
+- Power limits of conformal discovery under perfect separation, and all-or-nothing lists under shared-number pruning (Hennhöfer & Preisach, arXiv:2603.23205). Forecasting an empty shortlist from a pilot (AuditMatML).
+- Conformal selection with FDR control in materials discovery, and failure of classifier weights under shift (CrystalJev; AuditMatML).
 - Conformal selection and weighted conformalized selection under covariate shift (Jin & Candès). Conformal selection in drug discovery (Bai et al., to verify).
 
-## Newly tested or contributed by E3-SSE (subject to results)
+## Newly tested or contributed by this work (subject to results)
 
 | Claim | Evidence required |
 |---|---|
@@ -37,9 +44,13 @@ manuscript's prior-work table must cite the paper's own text, not its abstract.
 | Downstream label budget (K → barrier error) with common random numbers | K-curves with Monte Carlo and cluster uncertainty; endpoint frames, so not comparable to Deng's single high-energy structure |
 | Reliability-gated, FDR-controlled selection for uMLIP Li-hop screening | Realised FDR ≤ α + 2 MC s.e. (retrospective); approximate FDR control (prospective) |
 | Frozen prospective screen with a deployment-faithful ML-NEB predictor | Shortlist manifest frozen before literature lookup |
+| Barrier errors follow the d-shell state of the host, not the presence of a transition metal | H1 on held-out hops (supported); exploratory comparison within V and Cr |
+| One constant per potential transfers to an independent DFT-NEB data set | H3a-c (CHGNet supported; M3GNet-MP supported but borderline; M3GNet-MatPES inconclusive) |
+| Application, not a new method: deterministic pruning empties a materials shortlist under strong shift even for a perfect predictor | Simulation `followup_pruning.json`; tendency noted by Jin & Candès, limits derived by Hennhöfer & Preisach |
 
 ## Explicitly not claimed
 
+- No claim that Hubbard U or spin causes the error in mismatched hosts; this needs new DFT.
 - No transport rescaling (Research Design contribution C1, transport part): Study 3 is deferred.
 - No pre-registration: the active protocol is an internal, version-controlled freeze.
 - No new conformal theory, applicability-domain method or MLIP architecture.

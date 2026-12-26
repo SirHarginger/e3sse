@@ -1,5 +1,5 @@
 ---
-description: E3-SSE research-data handling and leakage rules
+description: Li-migration research-data handling and leakage rules
 applyTo: "src/e3sse/data/**"
 ---
 

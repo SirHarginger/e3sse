@@ -26,3 +26,11 @@ dist/
 *.hdf5
 .DS_Store
 Thumbs.db
+.ai-setup-backups/
+.claude/settings.local.json
+.github/copilot/settings.local.json
+/REMOTE_OUTPUTS_ROOT
+# Kept local: manuscript, its number ledger, personal agent settings
+/paper/
+/docs/paper_numbers.md
+/.codex/
