@@ -1,9 +1,9 @@
 ---
 name: code-review
-description: "Review E3-SSE code for scientific correctness, data leakage, destructive behavior, numerical problems, reproducibility, tests, and maintainability."
+description: "Review Li-migration code for scientific correctness, data leakage, destructive behavior, numerical problems, reproducibility, tests, and maintainability."
 ---
 
-# E3-SSE Code Review
+# Code Review
 
 Prioritize genuine defects over stylistic noise.
 

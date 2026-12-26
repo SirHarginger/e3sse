@@ -1,6 +1,6 @@
 ---
 name: estimate-softening
-description: "Estimate E3-SSE force softening scales with leakage control, uncertainty estimation, diagnostics, and global/family/material/element resolution."
+description: "Estimate Li-migration force softening scales with leakage control, uncertainty estimation, diagnostics, and global/family/material/element resolution."
 ---
 
 # Estimate Softening

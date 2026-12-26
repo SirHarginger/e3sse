@@ -1,4 +1,4 @@
-# Claude Code Instructions for E3-SSE
+# Claude Code Instructions
 
 Read `AGENTS.md` before substantial work. It is the canonical project policy.
 

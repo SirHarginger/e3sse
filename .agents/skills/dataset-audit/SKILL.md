@@ -1,6 +1,6 @@
 ---
 name: dataset-audit
-description: "Inspect and validate E3-SSE scientific datasets, schemas, splits, units, identifiers, provenance, and integrity before analysis."
+description: "Inspect and validate Li-migration scientific datasets, schemas, splits, units, identifiers, provenance, and integrity before analysis."
 ---
 
 # Dataset Audit

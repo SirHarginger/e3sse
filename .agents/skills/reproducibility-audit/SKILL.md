@@ -1,6 +1,6 @@
 ---
 name: reproducibility-audit
-description: "Audit an E3-SSE analysis for exact reconstruction from Git commit, configuration, datasets, models, seeds, commands, outputs, and environment metadata."
+description: "Audit an Li-migration analysis for exact reconstruction from Git commit, configuration, datasets, models, seeds, commands, outputs, and environment metadata."
 ---
 
 # Reproducibility Audit

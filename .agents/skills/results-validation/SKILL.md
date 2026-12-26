@@ -1,6 +1,6 @@
 ---
 name: results-validation
-description: "Validate E3-SSE scientific results with independent sanity checks, units, ranges, invariants, uncertainty, leakage review, and traceability."
+description: "Validate Li-migration scientific results with independent sanity checks, units, ranges, invariants, uncertainty, leakage review, and traceability."
 ---
 
 # Results Validation

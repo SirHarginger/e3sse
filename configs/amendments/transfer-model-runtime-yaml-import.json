@@ -1,0 +1,170 @@
+{
+  "schema_version": "e3sse.production.analysis-amendment",
+  "amendment_id": "transfer-model-runtime-yaml-import",
+  "classification": "post_freeze_runtime_import_amendment",
+  "parent_run": {
+    "run_id": "13cf34602c852a9070a7",
+    "git_commit": "1da9022a970135a2e98a0ee483b86ff9dcc38806",
+    "git_tree": "d61ba5db68572291f1f7b9b5eee04c8f576fe3e3",
+    "note": "The frozen scientific execution. Its run_identity.json and every completion record stay byte-identical; this amendment never claims to be this commit."
+  },
+  "prior_amendments": [
+    {
+      "execution_id": "0e0ffb3a89ce251b28fc",
+      "binding_sha256": "e0a351e546615f52a33a55f79ba1b03617b025588a6b9b15157a6ef3f67d517e",
+      "record_path": "configs/amendments/study1-li-host-gap-undefined-scale.json",
+      "stages": [
+        "estimate",
+        "family_scale"
+      ]
+    },
+    {
+      "execution_id": "14a2298202ed268358e3",
+      "binding_sha256": "563ff163e7e7098ad807563fd090e04c131168c1306f8b8d4656c43baf2cf75b",
+      "record_path": "configs/amendments/production-outcome-access-declarations.json",
+      "stages": [
+        "pilot"
+      ]
+    }
+  ],
+  "inherited_stages": [
+    "runtime_audit",
+    "resource_profile",
+    "gate1_population_audit",
+    "descriptor_availability",
+    "development_population",
+    "bvse_reproduction",
+    "development_ml_neb",
+    "path_representation",
+    "preflight",
+    "freeze",
+    "weight_slice_ml_neb"
+  ],
+  "reexecuted_from": [
+    "transfer"
+  ],
+  "changed_paths": {
+    "configs/amendments/production-outcome-access-declarations.json": {
+      "role": "prior_amendment_record",
+      "git_blob": "77fe1c9e05e1f737956742787c6437f2b1a2f918"
+    },
+    "configs/amendments/study1-li-host-gap-undefined-scale.json": {
+      "role": "prior_amendment_record",
+      "git_blob": "8ea32fb5baa4064b85e7a77af41e3fd30e714820"
+    },
+    "configs/amendments/transfer-model-runtime-yaml-import.json": {
+      "role": "amendment_record",
+      "git_blob": null
+    },
+    "configs/production_execution.json": {
+      "role": "production_configuration",
+      "git_blob": "101b7d7f53ee7a677bc6425a3d8723360ebe803a"
+    },
+    "scripts/offline/pull_production_outputs.sh": {
+      "role": "offline_tooling",
+      "git_blob": "6d08731d57b460051326148dc3fe0aa3718dd7ac"
+    },
+    "scripts/offline/verify_pulled_outputs.py": {
+      "role": "offline_tooling",
+      "git_blob": "75213b3ea2626b33f79a614ac479a4e62dce5cee"
+    },
+    "scripts/run_e3sse_production.py": {
+      "role": "orchestration_provenance",
+      "git_blob": "74ebefa824ce50d8520226c44f322bc1fea42848"
+    },
+    "src/e3sse/data/dataset_audit.py": {
+      "role": "import_deferral",
+      "git_blob": "fdff798876f85ce99ef9397b2d38fef08a1e8831",
+      "deferred_imports": [
+        "yaml"
+      ]
+    },
+    "src/e3sse/production/amendment.py": {
+      "role": "orchestration_provenance",
+      "git_blob": "05e3077eb60c534735478d2fa694ee98ca747b6e"
+    },
+    "src/e3sse/production/orchestrator.py": {
+      "role": "orchestration_provenance",
+      "git_blob": "55a6121f926a09901cae3f764ea9817673dd09e3"
+    },
+    "src/e3sse/softening/study1_tables.py": {
+      "role": "analysis_reducer",
+      "git_blob": "7ee22b39da2a17b85f658b5bead8217e53a3875f"
+    },
+    "tests/production_synthetic_universe.py": {
+      "role": "test",
+      "git_blob": "316c11588951c52651de7e221df88aabd43329b9"
+    },
+    "tests/test_model_runtime_imports.py": {
+      "role": "test",
+      "git_blob": "8d74f04feb3217ec40625d817e954c01e689123e"
+    },
+    "tests/test_offline_tools.py": {
+      "role": "test",
+      "git_blob": "62fa15d9c72d2f9275c4e7d6616b50e4ebea84f3"
+    },
+    "tests/test_production_amendment.py": {
+      "role": "test",
+      "git_blob": "05c09668e1e79f83a5a5331e77e1f1ca32a46722"
+    },
+    "tests/test_production_orchestrator.py": {
+      "role": "test",
+      "git_blob": "e703ea6816caae4bf0d260a2a9fa24e4ba938619"
+    },
+    "tests/test_production_stage_graph.py": {
+      "role": "test",
+      "git_blob": "12937515f513306b622f30f9dcae7c85c18dd57e"
+    },
+    "tests/test_study1_statistics.py": {
+      "role": "test",
+      "git_blob": "49f16adcbb53fa593b73d9c667c894443ac1e276"
+    }
+  },
+  "disclosure_check": null,
+  "project_environment": {
+    "parent_sha256": "2975454feae2c2b26998a46838a8dbb3a3cc543f7bf2885b6a7146dfac1a6525",
+    "executor_sha256": "850dd269abd6fe9b3a37378e88b14da06c8856c9b293269fa13fd61e896eb141",
+    "executor_python": "3.14.4",
+    "executor_distributions": [
+      "ase==3.29.0",
+      "contourpy==1.4.0",
+      "cycler==0.12.1",
+      "e3sse==0.1.0",
+      "fonttools==4.69.1",
+      "iniconfig==2.3.1",
+      "kiwisolver==1.5.1",
+      "matplotlib==3.11.2",
+      "numpy==2.5.3",
+      "packaging==26.4",
+      "pandas==3.1.1",
+      "pillow==13.0.0",
+      "pip==26.2.1",
+      "pluggy==1.7.0",
+      "pygments==2.21.0",
+      "pyparsing==3.3.3",
+      "pytest==9.2.0",
+      "python-dateutil==4.0.0",
+      "pyyaml==6.0.4",
+      "ruff==0.17.6",
+      "scipy==1.18.1",
+      "seaborn==0.13.2",
+      "typing_extensions==4.16.0",
+      "tzdata==2026.6"
+    ],
+    "reason": "The server project .venv was rebuilt by uv sync on 2026-11-30 (core packages 09:36:23Z, development extras 10:02:20Z), after the parent run's last orchestrator invocation (2026-11-30T08:21:52Z). uv sync removed and replaced packages, and earlier versions of several are not in the uv cache, so the parent's package list cannot be restored: a search of 4,423,680 combinations of every cached version found none hashing to the parent value. The executor is a dedicated environment (~/.venvs/e3sse-project-13cf-amendment, Python 3.14.4, the unchanged interpreter) whose runtime-recorded dependencies equal those the parent's DFT reference inference recorded (ase 3.29.0, numpy 2.5.3; dgl, e3nn, pymatgen, torch and torch_geometric absent), so the stored reference statistics are reused under their own identity check; the other packages are those of the rebuilt .venv, plus typing_extensions 4.16.0 required by them. Every inherited stage ran in the parent environment, which each parent invocation verified; only the re-executed stages run in this one.",
+    "invariance_reference": {
+      "analysis_fingerprint_prefix": "bee7a3af94f76a57",
+      "environment_changed_at_utc": "2026-11-30T09:36:23Z",
+      "note": "All 3,624 units of bee7a3af94f76a57 were computed in the parent project environment by the hand-run analysis: 1,797 on 2026-11-27 from 18:32:14Z, while parent orchestrator invocation 11603 (which verified the parent environment when it started, before 17:59:50Z) was still running until 2026-11-28T05:58Z; and 1,827 on 2026-11-30 from 08:29:32Z to 08:50:52Z, eight minutes after parent invocation 2832246 verified the parent environment and 46 minutes before the rebuild. The hand runs were not individually environment-checked: the parent environment for them rests on those bracketing verifications and on the installation times of the current .venv packages (2026-09-16, or from 2026-11-30T09:36:23Z on). The estimate stage verifies that every unit of the analysis it uses (named in the disclosure as amended_analysis) is identical to these and was written inside the parent window, and fails otherwise. If that analysis is the completed b288a1b9f1c298c3 (same analysis code), its units and tables were produced at eadaa62 in the rebuilt .venv (7f829fa05d5b0cc55bb93361b2b1e2ece816d403d4867010c0027d368a72ad9e, numpy 2.5.5) on 2026-11-30T10:30-10:51Z; the Li-host disclosure re-derives the summary's Li-host pair counts and medians from its estimates table."
+    }
+  },
+  "defect": {
+    "stage": "transfer",
+    "component": "src/e3sse/data/dataset_audit.py (module-level `import yaml`)",
+    "observed": "ModuleNotFoundError: No module named 'yaml' in the transfer model phase (CHGNet-0.3.0), raised while importing e3sse.data.dataset_audit from e3sse.production.runners.hop_files.nebdft2k_files",
+    "where_observed": "Amendment execution 14a2298202ed268358e3, --stage all invocation on 2026-12-04: transfer prepare completed, then the model phase under ~/.venvs/e3sse-chgnet-0.3.0/bin/python exited 1 (log logs/transfer/20261204T160423.904840Z-28451-3.log); snapshotted in this execution's defect evidence. The frozen 1da9022 code fails identically: the import is unchanged since the freeze, and transfer never ran in the parent.",
+    "condition": "Model phases run under each frozen model's own pinned interpreter (model_runtimes), whose environments contain the model package and its dependencies but not PyYAML. dataset_audit imports yaml at module level although only its YAML-file inventory branch uses it; the transfer model phase imports dataset_audit to list nebDFT2k files. The synthetic tests run model phases in the project interpreter, which has PyYAML, so they did not detect it. e3sse.config already defers the same import for the same reason."
+  },
+  "change": "Moves `import yaml` in src/e3sse/data/dataset_audit.py from module level into the YAML branch of its file description, the only place that uses it; verified on the syntax tree (role import_deferral): with yaml imports removed, the file at this commit equals the frozen file. No scientific code, configuration, data, model runtime or inherited artifact changes; the model runtimes are not modified (production never installs packages). Generalizes amendment chaining to several prior executions (each inherited stage verified against the execution that completed it; every completion record a prior binding pinned must be the one inherited now; the second amendment's verified outcome-access declaration carries forward). Adds a test that imports every model-phase runner with project-only packages (PyYAML, pandas, seaborn, pymatgen, aiida) blocked, as in the frozen runtimes; locally, all 62 e3sse modules the model phases reach import under Python 3.11.16 with only CHGNet's pinned ase 3.22.1 and numpy 1.26.4.",
+  "scientific_disclosure": "Post-freeze runtime import amendment. An import-time defect stopped the transfer stage before any model computation: a module the transfer model phase imports required PyYAML, which the frozen model runtimes do not contain. The fix only defers that import; no computation, estimator, threshold, configuration or data changes, and the frozen model runtimes are used unchanged. The amendment builds on amendment executions 0e0ffb3a89ce251b28fc (estimate and family_scale; Study-1 reducer fix) and 14a2298202ed268358e3 (pilot; outcome-access declaration of the threshold-selection read), whose results are inherited unchanged after verification, together with every frozen heavy stage. transfer and every later stage execute for the first time under this amendment; the transfer prepare outputs written by execution 14a2298202ed268358e3 are create-once and are reproduced identically or the stage fails closed."
+}

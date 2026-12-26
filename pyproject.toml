@@ -12,15 +12,21 @@ dependencies = [
     "ase",
     "numpy",
     "pandas",
-    "pyyaml"
+    "pyyaml",
+    "scipy"
 ]
 
+# Model, BVSE and AiiDA packages live in separate pinned environments: docs/production.md
 [project.optional-dependencies]
 dev = [
     "pytest",
     "ruff"
 ]
-# Study-1 publication figures (scripts/plot_study1_figures.py).
+# scripts/fetch_data.py
+data = [
+    "requests",
+    "tqdm"
+]
 figures = [
     "matplotlib",
     "seaborn==0.13.2"
@@ -48,6 +54,14 @@ extend-exclude = [".agents"]
 "src/e3sse/execution/sharded_execution.py" = ["BLE001"]
 # A model failure on one frame is that frame's recorded scientific status.
 "src/e3sse/softening/study1_inference.py" = ["BLE001"]
+# A benchmark worker reports any failure (even BaseException) to its parent as infrastructure.
+"src/e3sse/execution/workload_benchmark.py" = ["BLE001"]
+# A model or ions failure on one unit is that unit's recorded scientific status.
+"src/e3sse/production/runners/bvse_paths.py" = ["BLE001"]
+"src/e3sse/production/runners/transfer.py" = ["BLE001"]
+"src/e3sse/production/runners/descriptors.py" = ["BLE001"]
+# An unexpected stage crash becomes a recorded infrastructure outcome with its traceback.
+"src/e3sse/production/orchestrator.py" = ["BLE001"]
 # Any shard-run failure is written to the run record before it is re-raised.
 "scripts/run_study1_softening_atlas.py" = ["BLE001"]
 # Pre-existing acquisition script, outside Gate G0 scope; not restyled here.

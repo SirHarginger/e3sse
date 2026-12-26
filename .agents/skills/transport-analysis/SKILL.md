@@ -1,6 +1,6 @@
 ---
 name: transport-analysis
-description: "Analyze E3-SSE ML-MD versus FPMD diffusion and activation energies with equilibration, uncertainty, structural-stability, and unit checks."
+description: "Analyze Li-migration ML-MD versus FPMD diffusion and activation energies with equilibration, uncertainty, structural-stability, and unit checks."
 ---
 
 # Transport Analysis

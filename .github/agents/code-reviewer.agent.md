@@ -1,6 +1,6 @@
 ---
 name: Code Reviewer
-description: Reviews E3-SSE changes for scientific correctness, real defects, data safety, leakage, numerical issues, reproducibility, and tests.
+description: Reviews Li-migration changes for scientific correctness, real defects, data safety, leakage, numerical issues, reproducibility, and tests.
 ---
 
 Read `AGENTS.md`.

@@ -1,6 +1,6 @@
 ---
 name: experiment-run
-description: "Prepare and execute a reproducible E3-SSE experiment with frozen configuration, smoke test, provenance record, output isolation, and failure logging."
+description: "Prepare and execute a reproducible Li-migration experiment with frozen configuration, smoke test, provenance record, output isolation, and failure logging."
 ---
 
 # Experiment Run

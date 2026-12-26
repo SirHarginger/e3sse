@@ -50,6 +50,10 @@ def _config(parent: dict, *, resolved: bool = True) -> dict:
             item["blocking"] = False
             item.setdefault("resolution", {"status": "resolved", "rule": "synthetic test",
                                            "evidence": "test fixture"})
+    else:  # an unresolved server-evidence item keeps the protocol unfrozen
+        for item in config["open_items"]:
+            if item["id"] == "bvse_reproduction":
+                item["blocking"] = True
     return config
 
 
@@ -68,12 +72,25 @@ def test_checked_in_config_is_internal_freeze_and_blocked_until_reviews():
     assert governance["governance_mode"] == "internal_version_controlled_freeze"
     assert governance["external_registration_required"] is False
     assert governance["preregistration_claimed"] is False
-    # Engineering checkpoint rule: no blocking local item; the freeze still needs server evidence.
+    # Engineering checkpoint rule: no blocking local item.  Server-evidence items are
+    # resolved only by run evidence: preflight requires the named checks to pass.
     assert local_engineering_blockers(config) == []
-    assert {"embedding_probe_server_run", "rate_limiting_hop_algorithm", "bvse_reproduction",
-            "descriptor_availability"} <= set(internal_freeze_blockers(config))
-    assert all(i["blocking"] is False or i["blocker_class"] == "server_evidence"
+    items = {i["id"]: i for i in config["open_items"]}
+    for item_id in ("rate_limiting_hop_algorithm", "bvse_reproduction", "descriptor_availability",
+                    "path_representation_mapping", "development_manifest",
+                    "ions_bvse_version_pin", "prospective_gate1_rule"):
+        assert items[item_id]["resolution"]["verified_by_preflight_checks"]
+    # Embedding evidence is pinned (path + SHA-256), so its probe items no longer block.
+    pins = config["amendments"]["representation"]["embedding_capability_evidence"]["reports"]
+    assert len(pins) == 6 and all(len(pin["sha256"]) == 64 for pin in pins.values())
+    assert not {"embedding_probe_server_run", "embedding_extraction_verification",
+                "applicability_fallback_hierarchy"} & set(internal_freeze_blockers(config))
+    # Remaining blockers are server evidence or recorded owner decisions, never local work.
+    assert all(i["blocking"] is False or i["blocker_class"] in ("server_evidence", "owner_decision")
                for i in config["open_items"])
+    # Owner decisions of 2026-11-02 are recorded as resolved protocol rules.
+    assert not {"p_population_split_membership", "weight_slice_definition_order",
+                "ase_single_version"} & set(internal_freeze_blockers(config))
     # The parent pins are the registration-gated historical identity used by Study 1.
     study1 = json.loads((REPOSITORY / "configs" / "study1_softening_atlas.json").read_text())
     assert config["parent_protocol"]["protocol_id"] == study1["frozen_protocol"]["protocol_id"]
@@ -117,6 +134,14 @@ def test_internal_freeze_training_access_needs_no_osf_while_parent_path_still_do
         require_outcome_access(**{**kwargs, "purpose": "prespecified_analysis"})
     kwargs["purpose"] = "prespecified_analysis"
     require_outcome_access(**kwargs, internal_freeze_protocol=_frozen_internal_protocol(parent))
+    # Study-2a gate thresholds and the pilot MDE scales: published-train non-path frames
+    # read with the tuning purpose the frozen deployment_gate.threshold_access names.
+    require_outcome_access(**{**kwargs, "purpose": "threshold_selection"},
+                           internal_freeze_protocol=_frozen_internal_protocol(parent))
+    with pytest.raises(OutcomeAccessDenied):  # tuning reads only the non-path force kinds
+        require_outcome_access(**{**kwargs, "purpose": "threshold_selection",
+                                  "outcome_kind": "mplitrj_published_train_dft_forces_energies"},
+                               internal_freeze_protocol=_frozen_internal_protocol(parent))
     provenance = internal_freeze_provenance(_frozen_internal_protocol(parent))
     assert provenance["governance"].startswith("internal_freeze:")
     assert provenance["preregistration_claimed"] is False

@@ -1,6 +1,6 @@
-# E3-SSE Copilot Instructions
+# Copilot Instructions
 
-E3-SSE is a scientific Python project for training-free correction and
+This is a scientific Python project for training-free correction and
 statistically controlled screening of Li-ion solid electrolytes with
 foundation interatomic potentials.
 

@@ -1,6 +1,6 @@
 ---
 agent: agent
-description: Validate scientific results produced by an E3-SSE analysis
+description: Validate scientific results produced by an Li-migration analysis
 ---
 
 Use the `results-validation` and `reproducibility-audit` skills.

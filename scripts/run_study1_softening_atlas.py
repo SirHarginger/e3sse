@@ -113,12 +113,12 @@ class Context:
         return self.runtime_root / environment / "bin" / "python"
 
     def checkpoint(self, name: str) -> Path:
-        if not self.checkpoint_map_path.is_file():
-            raise SystemExit(f"missing checkpoint map {self.checkpoint_map_path}")
-        mapping = json.loads(self.checkpoint_map_path.read_text(encoding="utf-8"))
-        if name not in mapping:
-            raise SystemExit(f"checkpoint map lacks {name}")
-        return Path(mapping[name]).expanduser()
+        from e3sse.production.checkpoints import CheckpointInventoryError, load_inventory
+
+        try:
+            return load_inventory(self.checkpoint_map_path, self.models)[name]
+        except CheckpointInventoryError as exc:
+            raise SystemExit(str(exc)) from exc
 
     def run_dir(self, run: str) -> Path:
         return self.output / "inference" / run
@@ -292,6 +292,7 @@ def _runtime_environment(ctx: Context, name: str) -> dict[str, str]:
     _, record = inputs.model_runtime(ctx.protocol, name)
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPOSITORY / "src")
+    env["PYTHONNOUSERSITE"] = "1"  # model packages only from the frozen runtime
     env.update(record.get("environment_variables", {}))
     return env
 
@@ -500,7 +501,8 @@ def command_runtime_infer(ctx: Context, args: argparse.Namespace) -> int:
     error, statistics = None, {}
     shards_started = time.perf_counter()
     try:
-        result = execute_shards(run, shards, plan, resume=args.resume)
+        result = execute_shards(run, shards, plan, resume=args.resume,
+                                memory_floor_bytes=int(args.memory_reserve_gib * GIB))
     except Exception as exc:  # recorded in the run manifest, then re-raised
         error, result = exc, None
     shard_wall = time.perf_counter() - shards_started

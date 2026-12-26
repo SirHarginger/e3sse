@@ -1,6 +1,6 @@
 ---
 name: scientific-python
-description: "Implement numerically reliable scientific Python for E3-SSE with explicit units, tests, deterministic behavior, and maintainable APIs."
+description: "Implement numerically reliable scientific Python for this project with explicit units, tests, deterministic behavior, and maintainable APIs."
 ---
 
 # Scientific Python

@@ -1,6 +1,6 @@
 ---
 name: conformal-selection
-description: "Implement and validate conformal selection and FDR control for E3-SSE fast-hop screening without calibration/test leakage."
+description: "Implement and validate conformal selection and FDR control for Li-migration fast-hop screening without calibration/test leakage."
 ---
 
 # Conformal Selection

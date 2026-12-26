@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-E3-SSE data acquisition (protocol v3.0, Section 5.2, Table 6; Week 1 / gate G0).
+Data acquisition (protocol v3.0, Section 5.2, Table 6; Week 1 / gate G0).
 
 Downloads every open dataset the protocol needs, resumably, into data/raw/,
 verifies checksums where the host publishes them, records SHA-256 for all
@@ -12,6 +12,7 @@ Usage
   python fetch_data.py --tier 1 2            # + MPLiTrj (~4.3 GB zipped, ~18 GB unzipped)
   python fetch_data.py --tier 1 2 3          # + FPMD archive (19.8 GiB + 7.9 GiB OPTIMADE)
   python fetch_data.py --all                 # tiers 1-4: everything (~50 GB download)
+  python fetch_data.py --tier 5              # external DFT-NEB test set (~0.5 GB)
   python fetch_data.py --only nebDFT2k       # a single item
 
 Re-running is safe: completed files are skipped, partial files are resumed.
@@ -35,6 +36,7 @@ MCLOUD = "https://archive.materialscloud.org/records/4da2r-xag86/files"
 MCLOUD2 = "https://archive.materialscloud.org/records/5zenj-34e64/files"   # doi:10.24435/materialscloud:xm-46
 OBELIX_COMMIT = "4eaac889809dd489e3bae468c45d5c0e02b9147a"                 # pinned 26 Nov 2025 commit
 OBELIX = f"https://raw.githubusercontent.com/NRC-Mila/OBELiX/{OBELIX_COMMIT}/data/downloads"
+FPDEERR = "https://zenodo.org/records/25470466/files"
 
 # name, url, tier, unzip, expected md5 (None if host publishes none), protocol role
 ITEMS = [
@@ -87,6 +89,13 @@ ITEMS = [
          md5="76ae8014765d17ca003b77bef321a038", role="OBELiX CIFs, 321 structures [65]"),
     dict(name="LiverpoolIonics", url=None, tier=4, unzip=False, md5=None, manual=True,
          role="Liverpool Ionics Dataset, 820 entries [64]; MANUAL download (terms must be accepted)"),
+    # ---- Tier 5: FP-DeErr DFT-NEB paths and per-path model results (external test, scripts/confirm_barrier_findings.py)
+    dict(name="FP-DeErr_reference.json.gz", url="https://ndownloader.figshare.com/files/68156152", tier=5,
+         unzip=False, md5="3792d0da39de58397efd430c2537d19a", role="154 external DFT-NEB paths, doi:10.6084/m9.figshare.33332610.v2"),
+    dict(name="FP-DeErr_main", url=f"{FPDEERR}/04_Main_NEB.zip?download=1", tier=5, unzip=True,
+         md5="43f5807423c35a8290d646d953795c4c", role="CHGNet and M3GNet results on those paths, doi:10.5281/zenodo.25470466"),
+    dict(name="FP-DeErr_additional", url=f"{FPDEERR}/07_Additional_NEB.zip?download=1", tier=5, unzip=True,
+         md5="a345aab16f12242294d2442422d79b78", role="SevenNet-0 results on those paths"),
 ]
 
 MANUAL_HELP = {
@@ -97,7 +106,7 @@ MANUAL_HELP = {
         "  4. Re-run: python fetch_data.py --only LiverpoolIonics"),
 }
 
-UA = {"User-Agent": "E3-SSE-data-fetch/1.0 (research; contact in manifest)",
+UA = {"User-Agent": "li-migration-data-fetch/1.0 (research; contact in manifest)",
       "Accept-Encoding": "identity"}   # byte-exact files: no transparent gzip, sizes match content-length
 
 

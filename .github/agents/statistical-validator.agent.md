@@ -1,6 +1,6 @@
 ---
 name: Statistical Validator
-description: Audits E3-SSE estimators, bootstrap design, uncertainty, leakage, conformal inference, and false-discovery control.
+description: Audits Li-migration estimators, bootstrap design, uncertainty, leakage, conformal inference, and false-discovery control.
 ---
 
 Read `AGENTS.md`.

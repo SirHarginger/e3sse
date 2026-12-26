@@ -1,6 +1,6 @@
 ---
 agent: agent
-description: Prepare and review an E3-SSE pull request
+description: Prepare and review an Li-migration pull request
 ---
 
 Use the `prepare-pr` and `code-review` skills.

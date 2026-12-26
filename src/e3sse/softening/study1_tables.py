@@ -126,6 +126,7 @@ def model_summary(
             gaps = [
                 li[h]["s_hat"] - host[h]["s_hat"] for h in li
                 if h in host and li[h]["status"] == host[h]["status"] == "estimated"
+                and li[h]["s_hat"] is not None and host[h]["s_hat"] is not None
                 and (population != F_BLOCK_SENSITIVITY or h in f_block_free_hops)
             ]
             entry = {
