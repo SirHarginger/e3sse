@@ -1,6 +1,6 @@
 ---
 name: mlip-inference
-description: "Run reproducible uMLIP single-point or MD inference for E3-SSE while preserving model identity, device settings, units, and input provenance."
+description: "Run reproducible uMLIP single-point or MD inference for this project while preserving model identity, device settings, units, and input provenance."
 ---
 
 # MLIP Inference

@@ -1,4 +1,4 @@
-# E3-SSE Scientific Contract
+# Scientific Contract
 
 The project tests whether systematic softening of foundation interatomic
 potentials can be measured from DFT-labelled forces and converted into a

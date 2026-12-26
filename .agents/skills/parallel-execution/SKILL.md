@@ -1,6 +1,6 @@
 ---
 name: parallel-execution
-description: "Run or implement E3-SSE production work over independent units (models, frames, hops, partitions, bootstrap or Monte Carlo replicates) with bounded, memory-aware, deterministic and resumable parallelism via e3sse.execution."
+description: "Run or implement Li-migration production work over independent units (models, frames, hops, partitions, bootstrap or Monte Carlo replicates) with bounded, memory-aware, deterministic and resumable parallelism via e3sse.execution."
 ---
 
 # Parallel Execution

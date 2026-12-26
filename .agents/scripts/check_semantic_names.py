@@ -32,6 +32,10 @@ BASELINE_COMMIT = "0fab51e5ba3c905118475062d29bc414bd380af2"
 SELF_FILES = {".agents/scripts/check_semantic_names.py", "tests/test_semantic_naming_check.py"}
 SCOPES = ("src", "scripts", "configs", "tests", "docs", ".agents", ".claude", ".github")
 ROOT_FILES = ("AGENTS.md", "CLAUDE.md", "README.md", "README_data.md", "pyproject.toml")
+# Vendored skills keep their upstream text; see .agents/skills/UPSTREAM.md
+VENDORED = tuple(f"{root}/skills/{name}/" for root in (".agents", ".claude") for name in (
+    "create-readme", "lean-comments", "matplotlib", "peer-review", "scientific-visualization",
+    "scientific-writing"))
 TEXT_SUFFIXES = {".py", ".json", ".md", ".sh", ".toml", ".txt", ".cfg"}
 PATH_PATTERN = re.compile(
     r"(?:^|[_.\-])v\d+(?:[_.\-]|$)|version[_-]?\d|[a-z]V\d+(?:[_.\-]|$)", re.IGNORECASE
@@ -93,7 +97,7 @@ def violations(root: Path) -> list[str]:
     old_paths, per_file, historical = baseline_tokens()
     files = _git("ls-files", "-co", "--exclude-standard").splitlines()
     problems = []
-    for name in sorted({f for f in files if _in_scope(f)}):
+    for name in sorted({f for f in files if _in_scope(f) and not f.startswith(VENDORED)}):
         path = root / name
         # The checker and its own test necessarily spell out the forbidden examples.
         if name in SELF_FILES or not path.is_file():

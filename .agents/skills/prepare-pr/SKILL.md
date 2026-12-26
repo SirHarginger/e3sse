@@ -1,6 +1,6 @@
 ---
 name: prepare-pr
-description: "Prepare an E3-SSE pull request by validating the repository, summarizing scientific and code changes, documenting tests, risks, provenance impact, and follow-up work."
+description: "Prepare an Li-migration pull request by validating the repository, summarizing scientific and code changes, documenting tests, risks, provenance impact, and follow-up work."
 ---
 
 # Prepare Pull Request

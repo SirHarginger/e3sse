@@ -1,4 +1,4 @@
-# E3-SSE Agent Toolkit
+# Agent Toolkit
 
 ## Shared skills
 
