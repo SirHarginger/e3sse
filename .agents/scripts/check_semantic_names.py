@@ -32,6 +32,10 @@ BASELINE_COMMIT = "0fab51e5ba3c905118475062d29bc414bd380af2"
 SELF_FILES = {".agents/scripts/check_semantic_names.py", "tests/test_semantic_naming_check.py"}
 SCOPES = ("src", "scripts", "configs", "tests", "docs", ".agents", ".claude", ".github")
 ROOT_FILES = ("AGENTS.md", "CLAUDE.md", "README.md", "README_data.md", "pyproject.toml")
+# Frozen by checksum before use, so its wording (checks V1 to V4) cannot be changed
+FROZEN_FILES = {"docs/matched_screen_plan.md"}
+# Names that other groups gave to their published models
+EXTERNAL_MODELS = re.compile(r"GPTFF[ _]v2|Orb[-_]v3|eqV2")
 # Vendored skills keep their upstream text; see .agents/skills/UPSTREAM.md
 VENDORED = tuple(f"{root}/skills/{name}/" for root in (".agents", ".claude") for name in (
     "create-readme", "lean-comments", "matplotlib", "peer-review", "scientific-visualization",
@@ -59,6 +63,7 @@ def _git(*args: str) -> str:
 
 def _tokens(text: str) -> set[str]:
     found = set()
+    text = EXTERNAL_MODELS.sub("", text)
     for pattern in TOKEN_PATTERNS:
         for match in pattern.finditer(text):
             if EXTERNAL_CONTEXT.search(text[max(0, match.start() - 12):match.start()]):
@@ -100,7 +105,7 @@ def violations(root: Path) -> list[str]:
     for name in sorted({f for f in files if _in_scope(f) and not f.startswith(VENDORED)}):
         path = root / name
         # The checker and its own test necessarily spell out the forbidden examples.
-        if name in SELF_FILES or not path.is_file():
+        if name in SELF_FILES | FROZEN_FILES or not path.is_file():
             continue
         if name not in old_paths and any(PATH_PATTERN.search(part) for part in Path(name).parts):
             problems.append(f"{name}: numeric version label in path")

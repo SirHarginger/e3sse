@@ -25,6 +25,10 @@ MODELS = {
     "SevenNet-0-11July2024": ("SevenNet-0", "#8E5BA6"),
     "SevenNet-omat": ("SevenNet-OMat", "#C0395B"),
 }
+# Journal file names; Figure_1 is drawn from Figure_1_source.tex
+FIGURES = {"softening": "Figure_2", "reference": "Figure_3", "barriers": "Figure_4", "transfer": "Figure_5",
+           "potentials": "Figure_6", "screening": "Figure_7", "reliability": "Figure_S1",
+           "selection": "Figure_S2", "weights": "Figure_S3"}
 DFT, RAW, CORRECTED, GATED, NEUTRAL = "#1A1A1A", "#D1495B", "#1F77B4", "#2A9D6F", "#8A8F98"
 
 
@@ -51,7 +55,7 @@ def panel(ax, letter: str, dx: float = -0.02, dy: float = 1.03) -> None:
 
 def save(figure, name: str) -> Path:
     PAPER.mkdir(exist_ok=True)
-    path = PAPER / f"{name}.pdf"
+    path = PAPER / f"{FIGURES[name]}.pdf"
     figure.savefig(path, metadata={"CreationDate": None})
     plt.close(figure)
     return path

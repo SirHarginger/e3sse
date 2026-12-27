@@ -21,7 +21,8 @@ Mean absolute error in eV at fixed DFT geometry. The constants were fitted once 
 - For SevenNet-OMat, the median error is 4.5 times larger (95% interval 2.9 to 7.7) in mismatched hosts.
 - The M3GNet-MP gain on the independent paths is borderline: it is no longer significant if cells with both Li and Na are included.
 - Dividing by a force-derived scale helped on the first 25 test hops but not on the wider set of 67.
-- The prospective screen tested 74 candidates and selected none. Simulations show that with a calibration set this small and this unlike the candidates, its pruning rule returns nothing even for a perfect predictor.
+- Of 32 published potentials, five are clearly soft; most recent ones need no correction.
+- Two screens with error control selected none of 74 and none of 28 candidates. The first was held back by inconsistent calibration barriers, a strict selection rule and few low predicted barriers. The second avoided the first two problems (plan: `docs/matched_screen_plan.md`). An empty list does not mean that the candidates are poor conductors.
 
 ## Install
 
@@ -53,16 +54,19 @@ python scripts/analyze_paper_posthoc.py \
     --output outputs/paper/posthoc_results.json
 
 # Follow-up tests (plan: docs/followup_plan.md)
-EXTERNAL="--reference data/raw/FP-DeErr_reference.json.gz --results \
-    data/raw/FP-DeErr_main/ion_migration_neb_results_standardized.json \
+RESULTS="--results data/raw/FP-DeErr_main/ion_migration_neb_results_standardized.json \
     data/raw/FP-DeErr_additional/ion_migration_neb_results_standardized_additional.json"
+EXTERNAL="--reference data/raw/FP-DeErr_reference.json.gz $RESULTS"
 for stage in develop nebdft2k pruning; do python scripts/confirm_barrier_findings.py $stage; done
 python scripts/confirm_barrier_findings.py external $EXTERNAL
 python scripts/explore_barrier_errors.py $EXTERNAL
+python scripts/check_robustness.py $RESULTS           # post hoc checks and the 32 potentials
+python scripts/screen_matched_candidates.py          # second screen, matched hosts only
 
 python scripts/plot_barrier_figures.py
 python scripts/plot_followup_figures.py
 python scripts/plot_screening_figures.py
+python scripts/build_visualizer.py     # short film; needs Chrome, Node 22 and ffmpeg
 ```
 
 The figures are written to `paper/`, which Git ignores.
