@@ -219,7 +219,7 @@ function softness(t) {
 }
 function trust(t) {
   heading("But first ask: can this material be compared at all?", "The most accurate model, SevenNet-OMat, on held-out hops in two kinds of host material", t);
-  const size = 500, y = 385, sets = [["matched", 190, GOOD, "Matched host", 0.6], ["mismatched", 930, BAD, "Mismatched host", 4.2]];
+  const size = 500, y = 385, sets = [["matched", 190, BLUE, "Matched host", 0.6], ["mismatched", 930, "#D9642B", "Mismatched host", 4.2]];
   sets.forEach(([key, x, colour, title, start], k) => {
     const S = D.hosts[key];
     faded(ramp(t, start, 0.6), () => {
@@ -234,7 +234,7 @@ function trust(t) {
     });
     faded(ramp(t, start + 2.4, 0.6), () => { text(`${S.median.toFixed(2)} eV`, x + size - 24, y + size - 70, 60, colour, { weight: 900, align: "right" }); text("median error", x + size - 24, y + size - 30, 27, INK, { align: "right" }); });
   });
-  faded(ramp(t, 7.6, 0.7), () => { text(`${D.ratio.toFixed(1)}×`, 1690, 590, 100, BAD, { weight: 900, align: "center" }); text("larger error.", 1690, 642, 33, INK, { align: "center" }); text("Not softening:", 1690, 712, 33, INK, { weight: 700, align: "center" }); text("do not correct it.", 1690, 754, 33, INK, { align: "center" }); });
+  faded(ramp(t, 7.6, 0.7), () => { text(`${D.ratio.toFixed(1)}×`, 1690, 590, 100, "#D9642B", { weight: 900, align: "center" }); text("the error.", 1690, 642, 33, INK, { align: "center" }); text("Not softening:", 1690, 712, 33, INK, { weight: 700, align: "center" }); text("do not correct it.", 1690, 754, 33, INK, { align: "center" }); });
   const lost = Object.values(D.hosts).reduce((n, S) => n + S.dft.filter((d, i) => Math.max(d, S.ml[i]) > TOP).length, 0);
   note(`${D.hosts.matched.dft.length} matched and ${D.hosts.mismatched.dft.length} mismatched hops; square-root axes${lost ? `; ${lost} mismatched hop lies outside` : ""}.`, t, 7.6);
 }
@@ -310,7 +310,7 @@ function recipe(t) {
       const y = 262 + 30 * (1 - a); box(x, y, 540, 500, 18, tint(colour, 0.1)); dot(x + 62, y + 66, 32, colour); text(n, x + 62, y + 79, 38, "#fff", { weight: 900, align: "center" });
       text(title, x + 36, y + 312, 37, INK, { weight: 900 }); lines.forEach((s, k) => text(s, x + 36, y + 360 + k * 37, 28, SOFT));
       c.save(); c.translate(x + 270, y + 60);
-      if (i === 0) { for (const [dx, col, spread] of [[-60, GOOD, 5], [110, BAD, 34]]) { line([[dx - 50, 150], [dx + 60, 40]], SOFT, 2, [6, 6]); for (let k = 0; k < 13; k += 1) { const u = noise(k, 2); dot(dx - 45 + u * 100, 145 - u * 100 + (noise(k, 8) - 0.5) * 2 * spread, 7, col, "#fff", 1.5); } } }
+      if (i === 0) { for (const [dx, col, spread] of [[-60, BLUE, 5], [110, "#D9642B", 34]]) { line([[dx - 50, 150], [dx + 60, 40]], SOFT, 2, [6, 6]); for (let k = 0; k < 13; k += 1) { const u = noise(k, 2); dot(dx - 45 + u * 100, 145 - u * 100 + (noise(k, 8) - 0.5) * 2 * spread, 7, col, "#fff", 1.5); } } }
       if (i === 1) { const u = 0.5 - 0.5 * Math.cos(clamp(t - 2.2, 0, 99) * 1.4), hill = (height, col, dash) => line(Array.from({ length: 41 }, (_, k) => [-110 + k * 7, 165 - height * Math.sin((Math.PI * k) / 40) ** 2]), col, 6, dash); hill(130, INK, [3, 11]); hill(mix(80, 128, u), BLUE); }
       if (i === 2) for (let k = 0; k < 40; k += 1) dot(-115 + (k % 10) * 29, 50 + Math.floor(k / 10) * 32, k % 7 === 3 ? 11 : 6, k % 7 === 3 ? "#8E5BA6" : tint("#8E5BA6", 0.35));
       c.restore();

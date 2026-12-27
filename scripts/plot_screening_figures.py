@@ -68,8 +68,7 @@ def draw_blow_up(fig, hops: pd.DataFrame) -> None:
     bar = axes_mm(fig, 18, 88, 22, 2)
     data = hops.dropna(subset=["corrected_error"]).sort_values("rho_F")
     norm = PowerNorm(3, vmin=0.27, vmax=1)
-    cmap = LinearSegmentedColormap.from_list(
-        "residual", ["#2A9D6F", "#9CCB86", "#F4D58D", "#EE8E5B", "#C8324B", "#6D1238"])
+    cmap = "viridis_r"
     rejected, passed = data[~data.passed], data[data.passed]
     ax.scatter(rejected.s_material, rejected.corrected_error, c=rejected.rho_F, cmap=cmap,
                norm=norm, s=9, lw=0, alpha=0.75)
@@ -83,7 +82,7 @@ def draw_blow_up(fig, hops: pd.DataFrame) -> None:
     worst = data.loc[data.corrected_error.idxmax()]
     ax.annotate(f"{worst.corrected_error:.0f} eV", (worst.s_material, worst.corrected_error),
                 (-1, 7), textcoords="offset points", va="center", fontsize=7.5,
-                color="#6D1238", fontweight="bold")
+                color=INK, fontweight="bold")
     colorbar = fig.colorbar(points, cax=bar, orientation="horizontal", ticks=[0.3, 0.7, 0.9, 1])
     colorbar.solids.set_edgecolor("face")
     bar.tick_params(labelsize=6.5, length=2, top=False)
@@ -91,14 +90,14 @@ def draw_blow_up(fig, hops: pd.DataFrame) -> None:
 
     bins = np.geomspace(0.004, 2, 46)
     top.hist([passed.s_material, rejected.s_material], bins, stacked=True,
-             color=[ps.GATED, "#D9A9A6"], lw=0)
+             color=["#1F6FB4", "#F0B795"], lw=0)
     top.set_yticks([])
     top.tick_params(which="both", labelbottom=False, bottom=False, top=False)
     top.spines[["top", "left", "right"]].set_visible(False)
     top.text(0.02, 0.84, f"Rejected by gate ({len(rejected)})", transform=top.transAxes,
-             color="#B4615C", fontsize=7, va="center")
+             color="#B34E1B", fontsize=7, va="center")
     top.text(0.02, 0.48, f"Passed gate, outlined ({len(passed)})", transform=top.transAxes,
-             color=ps.GATED, fontsize=7, va="center")
+             color="#1F6FB4", fontsize=7, va="center")
     letter(top, "a", up_mm=-2)
 
 

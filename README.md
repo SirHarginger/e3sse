@@ -18,7 +18,7 @@ Mean absolute error in eV at fixed DFT geometry. The constants were fitted once 
 | M3GNet-MatPES | 1.33 | 0.480 | **0.406** | 0.181 | 0.165 (not significant) |
 | SevenNet-OMat | 0.99 | 0.093 | 0.090 | - | - |
 
-- For SevenNet-OMat, the median error is 4.5 times larger (95% interval 2.9 to 7.7) in mismatched hosts.
+- For SevenNet-OMat, the median error is 4.5 times as large (95% interval 2.9 to 7.7) in mismatched hosts.
 - The M3GNet-MP gain on the independent paths is borderline: it is no longer significant if cells with both Li and Na are included.
 - Dividing by a force-derived scale helped on the first 25 test hops but not on the wider set of 67.
 - Of 32 published potentials, five are clearly soft; most recent ones need no correction.
