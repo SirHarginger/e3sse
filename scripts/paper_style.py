@@ -25,7 +25,7 @@ MODELS = {
     "SevenNet-0-11July2024": ("SevenNet-0", "#8E5BA6"),
     "SevenNet-omat": ("SevenNet-OMat", "#C0395B"),
 }
-# Journal file names; Figure_1 is drawn from Figure_1_source.tex
+# Journal file names; Figure_1 is drawn from Figure_1.tex
 FIGURES = {"softening": "Figure_2", "reference": "Figure_3", "barriers": "Figure_4", "transfer": "Figure_5",
            "potentials": "Figure_6", "screening": "Figure_7", "reliability": "Figure_S1",
            "selection": "Figure_S2", "weights": "Figure_S3"}
