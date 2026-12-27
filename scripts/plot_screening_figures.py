@@ -1,4 +1,4 @@
-"""Rebuild paper/reliability.pdf, paper/selection.pdf and paper/screening.pdf."""
+"""Rebuild the reliability, selection, screening and weights figures."""
 
 from __future__ import annotations
 
@@ -13,10 +13,12 @@ from matplotlib.colors import LinearSegmentedColormap, PowerNorm, to_rgb
 from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as Outline
+from matplotlib.ticker import NullFormatter
 from scipy.stats import gaussian_kde
 
 MM = 1 / 25.4
 INK, MUTED, GRID = ps.DFT, "#5F6570", "#E4E6EA"
+MATCHED, MISMATCHED = "#1F6FB4", "#D9642B"
 MODEL_IDS = list(ps.MODELS)
 NAMES = [name for name, _ in ps.MODELS.values()]
 COLOURS = [colour for _, colour in ps.MODELS.values()]
@@ -66,37 +68,36 @@ def draw_blow_up(fig, hops: pd.DataFrame) -> None:
     bar = axes_mm(fig, 18, 88, 22, 2)
     data = hops.dropna(subset=["corrected_error"]).sort_values("rho_F")
     norm = PowerNorm(3, vmin=0.27, vmax=1)
-    cmap = LinearSegmentedColormap.from_list(
-        "residual", ["#2A9D6F", "#9CCB86", "#F4D58D", "#EE8E5B", "#C8324B", "#6D1238"])
+    cmap = "viridis_r"
     rejected, passed = data[~data.passed], data[data.passed]
     ax.scatter(rejected.s_material, rejected.corrected_error, c=rejected.rho_F, cmap=cmap,
                norm=norm, s=9, lw=0, alpha=0.75)
     points = ax.scatter(passed.s_material, passed.corrected_error, c=passed.rho_F, cmap=cmap,
                         norm=norm, s=13, lw=0.55, edgecolor=INK)
     ax.set(xscale="log", yscale="log", xlim=(0.004, 2), ylim=(3e-4, 1500),
-           xlabel="Material softening scale $s$",
+           xlabel=r"Force scale $\hat{s}$ of the material",
            ylabel=r"Corrected barrier error (eV)")
     ax.set_xticks([0.01, 0.1, 1], ["0.01", "0.1", "1"])
     ax.set_yticks([0.001, 0.01, 0.1, 1, 10, 100], ["0.001", "0.01", "0.1", "1", "10", "100"])
     worst = data.loc[data.corrected_error.idxmax()]
     ax.annotate(f"{worst.corrected_error:.0f} eV", (worst.s_material, worst.corrected_error),
                 (-1, 7), textcoords="offset points", va="center", fontsize=7.5,
-                color="#6D1238", fontweight="bold")
+                color=INK, fontweight="bold")
     colorbar = fig.colorbar(points, cax=bar, orientation="horizontal", ticks=[0.3, 0.7, 0.9, 1])
     colorbar.solids.set_edgecolor("face")
     bar.tick_params(labelsize=6.5, length=2, top=False)
-    bar.set_title(r"Force residual $\rho_F$", fontsize=7, pad=2.5)
+    bar.set_title(r"Non-collinearity $\rho_F$", fontsize=7, pad=2.5)
 
     bins = np.geomspace(0.004, 2, 46)
     top.hist([passed.s_material, rejected.s_material], bins, stacked=True,
-             color=[ps.GATED, "#D9A9A6"], lw=0)
+             color=["#1F6FB4", "#F0B795"], lw=0)
     top.set_yticks([])
     top.tick_params(which="both", labelbottom=False, bottom=False, top=False)
     top.spines[["top", "left", "right"]].set_visible(False)
     top.text(0.02, 0.84, f"Rejected by gate ({len(rejected)})", transform=top.transAxes,
-             color="#B4615C", fontsize=7, va="center")
+             color="#B34E1B", fontsize=7, va="center")
     top.text(0.02, 0.48, f"Passed gate, outlined ({len(passed)})", transform=top.transAxes,
-             color=ps.GATED, fontsize=7, va="center")
+             color="#1F6FB4", fontsize=7, va="center")
     letter(top, "a", up_mm=-2)
 
 
@@ -210,7 +211,7 @@ def draw_gate_cost(fig, summary: dict) -> None:
         ax.plot(values, lanes, color="#C9CDD5", lw=1.1, zorder=1)
         for value, lane, (_, colour, marker, _) in zip(values, lanes, styles, strict=True):
             ax.plot(value, lane, marker, ms=5.5, color=colour, **WHITE_EDGE)
-    ax.set(xlim=(0.05, 0.5), ylim=(5.6, -0.95), xlabel="MAE over the 25\nprimary hops (eV)")
+    ax.set(xlim=(0.05, 0.5), ylim=(5.6, -0.95), xlabel="MAE over the 25\nfirst-stage hops (eV)")
     ax.set_yticks(range(6), [])
     ax.set_xticks([0.1, 0.2, 0.3, 0.4, 0.5])
     ax.tick_params(axis="y", length=0)
@@ -400,10 +401,10 @@ def followup(name: str) -> dict:
 
 def draw_pruning(fig, ratio: dict) -> None:
     """Chance of a non-empty list with a perfect predictor, against effective sample size."""
-    ax = axes_mm(fig, 13, 12, 57, 48)
+    ax = axes_mm(fig, 13, 12, 50, 48)
     settings = pd.DataFrame(followup("pruning")["settings"])
-    styles = (("random_nonempty", ps.GATED, "o", "Random pruning"),
-              ("deterministic_nonempty", ps.RAW, "s", "Deterministic pruning"))
+    styles = (("random_nonempty", MATCHED, "o", "Random pruning"),
+              ("deterministic_nonempty", MISMATCHED, "s", "Deterministic pruning"))
     for (_, rows), dash in zip(settings.groupby("calibration"), ((None, None), (5, 1.5), (1.5, 1.2)),
                                strict=True):
         for key, colour, marker, _ in styles:
@@ -412,10 +413,14 @@ def draw_pruning(fig, ratio: dict) -> None:
             if dash[0]:
                 line.set_dashes(dash)
     effective = ratio["diagnostics"]["calibration_effective_sample_size"]
-    ax.axvline(effective, color=INK, lw=1, ls=(0, (4, 3)))
-    ax.text(effective * 0.93, 0.35, "this screen", rotation=90, ha="right", va="center", fontsize=7,
+    real = next(s for s in json.loads((ps.ROOT / "outputs/paper/robustness.json").read_text())[
+        "screen_with_perfect_predictor"] if s["fast_share"] == 0.45)
+    ax.axvline(effective, color=INK, lw=1, ls=(0, (4, 3)), zorder=0)
+    for key, colour, marker, _ in styles:
+        ax.plot(effective, real[key], marker=marker, ms=7, mfc="white", mec=colour, mew=1.6, zorder=5)
+    ax.text(effective * 0.9, 0.4, "this screen's weights", rotation=90, ha="right", va="center", fontsize=7,
             color=INK)
-    ax.set(xscale="log", xlim=(6.5, 1500), ylim=(-0.04, 1.06), xlabel="Effective calibration size",
+    ax.set(xscale="log", xlim=(6, 1500), ylim=(-0.04, 1.06), xlabel="Effective calibration size",
            ylabel="Chance of a non-empty list")
     ax.set_xticks([10, 100, 1000], ["10", "100", "1000"])
     ax.legend(handles=[Line2D([], [], color=c, marker=m, ms=4, lw=1.4, label=t)
@@ -425,20 +430,67 @@ def draw_pruning(fig, ratio: dict) -> None:
 
 
 def draw_elimination(fig) -> None:
-    ax = axes_mm(fig, 146, 12, 41, 48)
+    ax = axes_mm(fig, 152, 12, 35, 48)
     hosts = followup("nebdft2k")["secondary"]["elimination"]
-    ax.axvspan(0, 0.1, color=tint(ps.GATED, 0.16), lw=0)
-    for host, colour in (("matched", "#1B7F5C"), ("mismatched", ps.RAW)):
-        x, y = hosts[host]["fast_lost"], hosts[host]["removed"]
+    ax.axvspan(0, 0.1, color="#ECEEF1", lw=0)
+    for host, colour in (("matched", MATCHED), ("mismatched", MISMATCHED)):
+        part = hosts[host]
+        x, y = part["fast_lost"], part["removed"]
         ax.plot(x["ci95"], [y["estimate"]] * 2, color=tint(colour, 0.5), lw=1.6)
         ax.plot([x["estimate"]] * 2, y["ci95"], color=tint(colour, 0.5), lw=1.6)
         ax.plot(x["estimate"], y["estimate"], "o", ms=6.5, color=colour, mec="white", mew=0.6)
-        ax.text(0.35, y["estimate"] + 0.035, host.capitalize(), fontsize=7.5, color=colour,
+        ax.plot(part["fast_lost_bvse"]["estimate"], y["estimate"] - part["removed_minus_bvse"]["estimate"], "D",
+                ms=5, mfc="white", mec=colour, mew=1.3)
+        ax.text(0.355, y["estimate"] + 0.035, host.capitalize(), fontsize=7.5, color=colour,
                 fontweight="bold", ha="right")
-    ax.text(0.05, 0.97, "target", ha="center", va="top", fontsize=7.5, color=ps.GATED)
-    ax.set(xlim=(0, 0.36), ylim=(0, 1), xlabel="Fast hops lost", ylabel="Hops discarded")
+    ax.text(0.05, 0.97, "target", ha="center", va="top", fontsize=7.5, color=MUTED)
+    ax.set(xlim=(0, 0.37), ylim=(0, 1), xlabel="Fast hops lost", ylabel="Hops discarded")
     ax.set_xticks([0, 0.1, 0.2, 0.3], ["0", "0.1", "0.2", "0.3"])
+    ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=5.5, color=MUTED, label="uMLIP"),
+                       Line2D([], [], ls="", marker="D", ms=4.5, mfc="white", mec=MUTED, mew=1.2, label="Bond valence")],
+              loc="lower center", bbox_to_anchor=(0.45, 0.985), ncol=2, handletextpad=0, columnspacing=0.4)
     letter(ax, "d", left_mm=10)
+
+
+def draw_predictions(fig) -> None:
+    """Predicted barriers of calibration hops and candidates in the two screens."""
+    ax = axes_mm(fig, 90, 12, 48, 48)
+    units = pd.read_csv(ps.ROOT / "outputs/paper/screen_unit_hosts.csv").set_index("unit_key").host
+    second = json.loads((ps.ROOT / "outputs/paper/matched_screen.json").read_text())
+    matched = pd.read_csv(ps.ROOT / "outputs/paper/matched_screen.csv").predicted_eV.to_numpy()
+    weights = load("density_ratio/density_ratio.json")["calibration_weights"]
+    calibration = {u["unit_key"]: u["prediction"]["prediction_eV"]
+                   for u in load("deployment_calibration/deployed_units.json")["units"] if u["unit_key"] in weights}
+    candidates = derived("prospective_candidates").set_index("unit_key").deployed_prediction_eV.to_dict()
+    ax.axvspan(0.05, 0.5, color="#ECEEF1", lw=0, zorder=0)
+    rows = ((3, "calibration", calibration), (2, "candidates", candidates),
+            (1, "calibration", np.array(second["calibration_minima_eV"])), (0, "candidates", matched))
+    ticks = []
+    for y, label, values in rows:
+        if isinstance(values, dict):
+            colours = [MATCHED if units[k] == "matched" else MISMATCHED for k in values]
+            values = np.array(list(values.values()))
+        else:
+            colours = [MATCHED] * len(values)
+        offsets = swarm(np.log10(values), 0.062, 0.078)
+        offsets *= min(1, 0.4 / np.abs(offsets).max())
+        ax.scatter(values, y + offsets, s=7, color=colours, edgecolor="white", lw=0.25, zorder=2)
+        ax.text(0.056, y + 0.31, f"{(values < 0.5).sum()} of {len(values)}", fontsize=7, color=INK, va="center")
+        ticks.append((y, label))
+    ax.axhline(1.5, color="#B9BEC6", lw=0.8)
+    ax.axvline(0.5, color=INK, lw=0.9, ls=(0, (4, 3)), zorder=1)
+    ax.set(xscale="log", xlim=(0.05, 11), ylim=(-0.5, 3.6), xlabel="Predicted barrier (eV)")
+    ax.set_xticks([0.1, 0.5, 1, 5], ["0.1", "0.5", "1", "5"])
+    ax.xaxis.set_minor_formatter(NullFormatter())
+    ax.set_yticks([y for y, _ in ticks], [t for _, t in ticks])
+    ax.tick_params(axis="y", length=0)
+    for y, text in ((2.5, "First screen"), (0.5, "Second screen")):
+        ax.text(-0.32, (y + 0.5) / 4, text, transform=ax.transAxes, rotation=90, ha="center", va="center",
+                fontsize=7.5, fontweight="bold", color=INK)
+    ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=4.5, color=c, label=t)
+                       for c, t in ((MATCHED, "Matched"), (MISMATCHED, "Other hosts"))],
+              loc="lower center", bbox_to_anchor=(0.5, 0.985), ncol=2, handletextpad=0, columnspacing=0.8)
+    letter(ax, "c", left_mm=18)
 
 
 def swarm(values: np.ndarray, width: float, height: float) -> np.ndarray:
@@ -456,7 +508,7 @@ def swarm(values: np.ndarray, width: float, height: float) -> np.ndarray:
 
 
 def draw_weights(fig, ratio: dict, weighted: dict) -> None:
-    ax = axes_mm(fig, 82, 12, 47, 48)
+    ax = axes_mm(fig, 6, 12, 80, 48)
     alpha = weighted["alpha"]
     limit = alpha * weighted["total_calibration_weight"] / (1 - alpha)
     blocked = sum(weight > limit for weight in ratio["test_weights"].values())
@@ -477,15 +529,19 @@ def draw_weights(fig, ratio: dict, weighted: dict) -> None:
     ax.set_xticks([0.001, 0.01, 0.1, 1, 10, 100], ["0.001", "0.01", "0.1", "1", "10", "100"])
     ax.set_yticks([])
     ax.minorticks_off()
-    letter(ax, "c", left_mm=4)
 
 
-def screening(posthoc: dict) -> None:
+def weights(posthoc: dict) -> None:
+    fig = plt.figure(figsize=(ps.SINGLE, 64 * MM))
+    draw_weights(fig, load("density_ratio/density_ratio.json"), posthoc["weighted_selection"])
+    ps.save(fig, "weights")
+
+
+def screening() -> None:
     fig = plt.figure(figsize=(ps.DOUBLE, 120 * MM))
     draw_attrition(fig)
-    ratio = load("density_ratio/density_ratio.json")
-    draw_pruning(fig, ratio)
-    draw_weights(fig, ratio, posthoc["weighted_selection"])
+    draw_pruning(fig, load("density_ratio/density_ratio.json"))
+    draw_predictions(fig)
     draw_elimination(fig)
     ps.save(fig, "screening")
 
@@ -495,7 +551,8 @@ def main() -> None:
     posthoc = json.loads(ps.POSTHOC.read_text())
     reliability(posthoc)
     selection()
-    screening(posthoc)
+    screening()
+    weights(posthoc)
 
 
 if __name__ == "__main__":

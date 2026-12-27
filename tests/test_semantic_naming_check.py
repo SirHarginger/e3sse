@@ -5,7 +5,11 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[1] / ".agents" / "scripts" / "check_semantic_names.py"
+if not SCRIPT.is_file():
+    pytest.skip("checks a development tool that is not distributed", allow_module_level=True)
 spec = importlib.util.spec_from_file_location("check_semantic_names", SCRIPT)
 checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)

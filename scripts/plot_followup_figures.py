@@ -1,4 +1,4 @@
-"""Draw paper/reference.pdf (matched and mismatched hosts) and paper/transfer.pdf (constants)."""
+"""Draw the figures on host classes, transferred constants and the 32 published potentials."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from matplotlib.ticker import FixedLocator, NullFormatter
 
 MM = 1 / 25.4
 COLOUR = dict(ps.MODELS.values())
-MATCHED, MISMATCHED, INK, MUTED = "#1B7F5C", "#D1495B", "#22262B", "#5F6670"
+MATCHED, MISMATCHED, INK, MUTED = "#1F6FB4", "#D9642B", "#22262B", "#5F6670"
 BARRIER = (np.sqrt, np.square)
 
 
@@ -135,11 +135,11 @@ def draw_relaxation(fig, explore: dict) -> None:
     for i, name in enumerate(names):
         for offset, host, colour in ((-0.17, "matched", MATCHED), (0.17, "mismatched", MISMATCHED)):
             part = explore["relaxation"][name][host]
-            start, end = part["mae_fixed_eV"], part["mae_relaxed_eV"]
+            start, end = part["median_fixed_eV"], part["median_relaxed_eV"]
             ax.plot([i + offset] * 2, [start, end], color=tint(colour, 0.45), lw=2.2, zorder=1)
             ax.plot(i + offset, start, "o", ms=5.6, mfc="white", mec=colour, mew=1.3, zorder=2)
             ax.plot(i + offset, end, "o", ms=4.6, color=colour, zorder=3)
-    ax.set(xlim=(-0.6, 5.6), ylim=(0, 0.92), ylabel="Mean barrier error (eV)")
+    ax.set(xlim=(-0.6, 5.6), ylim=(0, 0.42), ylabel="Median barrier error (eV)")
     ax.set_xticks(range(6), [n.replace("-", "-\n", 1) for n in names])
     ax.tick_params(axis="x", length=0)
     ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=5, mfc="white", mec=MUTED, mew=1.3,
@@ -160,25 +160,30 @@ def reference(development: pd.DataFrame, test: pd.DataFrame) -> None:
     ps.save(fig, "reference")
 
 
-def draw_three_errors(fig, test: pd.DataFrame, constants: dict) -> None:
+def draw_benefit_and_harm(fig, matched: dict, mismatched: dict) -> None:
     ax = axes_mm(fig, 27, 73, 52, 50)
-    matched = test[test.host == "matched"]
-    styles = (("raw", ps.RAW, "o", "Raw"), ("scale", "#9AA3AD", "D", "Force scale"),
-              ("constant", ps.CORRECTED, "s", "Constant"))
-    for y, name in enumerate(list(cb.MODELS)[::-1]):
-        values = {"raw": matched[name], "scale": matched[f"{name} / s"],
-                  "constant": matched[name] * constants[name]}
-        errors = {k: (v - matched.dft).abs().mean() for k, v in values.items()}
-        ax.plot([min(errors.values()), max(errors.values())], [y, y], color="#DADDE1", lw=2, zorder=1)
-        ax.plot(errors["raw"], y, "o", ms=8.5, mfc="white", mec=ps.RAW, mew=1.5, zorder=2)
-        for key, colour, marker, _ in styles[1:]:
-            ax.plot(errors[key], y, marker, ms=4.8, color=colour, mec="white", mew=0.4, zorder=3)
-    ax.set(xlim=(0, 0.56), ylim=(-0.6, 5.6), xlabel="MAE on 67 matched test hops (eV)")
-    ax.set_yticks(range(6), list(cb.MODELS)[::-1])
+    groups = ((5, "Matched test hosts, 67 hops", MATCHED,
+               {m: (matched[m]["mae_eV"], matched[f"{m} x c"]["mae_eV"]) for m in cb.SOFT}),
+              (1, "Mismatched test hosts, 147 hops", MISMATCHED,
+               {m: (mismatched[m]["mae_raw_eV"], mismatched[m]["mae_corrected_eV"]) for m in cb.SOFT}))
+    ticks = {}
+    for top, title, colour, errors in groups:
+        ax.axhspan(top - 2.45, top + 1.0, color=tint(colour, 0.09), lw=0, zorder=0)
+        ax.text(0.012, top + 0.62, title, color=colour, fontsize=7.5, fontweight="bold", va="center")
+        for i, name in enumerate(cb.SOFT):
+            (raw, corrected), y = errors[name], top - i
+            ticks[y] = name
+            ax.annotate("", (corrected, y), (raw, y), zorder=2, arrowprops={
+                "arrowstyle": "-|>", "color": colour, "lw": 1.4, "shrinkA": 3.5, "shrinkB": 0, "mutation_scale": 8})
+            ax.plot(raw, y, "o", ms=6, mfc="white", mec=INK, mew=1.1, zorder=3)
+            ax.text(corrected + (0.012 if corrected > raw else -0.012), y, f"{corrected:.2f}", fontsize=7,
+                    ha="left" if corrected > raw else "right", va="center", color=colour, fontweight="bold")
+    ax.set(xlim=(0, 0.62), ylim=(-1.6, 6.15), xlabel="MAE (eV)")
+    ax.set_yticks(list(ticks), list(ticks.values()))
     ax.tick_params(axis="y", length=0)
-    ax.legend(handles=[Line2D([], [], ls="", marker=m, ms=7 if t == "Raw" else 5, mec=c, mew=1.4,
-                              mfc="white" if t == "Raw" else c, label=t) for _, c, m, t in styles], loc="lower center", bbox_to_anchor=(0.42, 0.99),
-              ncols=3, handletextpad=0.1, columnspacing=0.9)
+    ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=6, mfc="white", mec=INK, mew=1.1, label="Raw"),
+                       Line2D([], [], ls="", marker=r"$\rightarrow$", ms=9, color=INK, mew=0.2, label="With the constant")],
+              loc="lower center", bbox_to_anchor=(0.42, 0.99), ncols=2, handletextpad=0.2, columnspacing=1.2)
     letter(ax, "a", left_mm=24)
 
 
@@ -233,10 +238,70 @@ def draw_gains(fig, test: dict, result: dict) -> None:
     letter(ax, "b", left_mm=31)
 
 
-def transfer(test: pd.DataFrame) -> None:
+PUBLISHED = {
+    "GPTFF_v2": "GPTFF v2", "M3GNET_matpes_PBE": "M3GNet-MatPES", "M3GNET_pes": "M3GNet-MP", "CHGNET": "CHGNet",
+    "MACE_matpes_pbe": "MACE-MatPES", "SevenNet_0": "SevenNet-0", "DPA_4_1C_Air_OAM": "DPA-4.1C-Air",
+    "NequIP_OAM_S": "NequIP-OAM-S", "GRACE_1L_OAM": "GRACE-1L-OAM", "MACE_MH_1_omat_pbe": "MACE-MH-1",
+    "TensorNET_matpes_PBE": "TensorNet-MatPES", "Orb_v3_conservative_inf_omat": "Orb-v3",
+    "NequIP_OAM_M": "NequIP-OAM-M", "DPA4_Plus_OMat24": "DPA4-Plus", "DPA4_Air_OMat24": "DPA4-Air",
+    "GRACE_2L_OAM": "GRACE-2L-OAM", "UMA_s1_p1": "UMA-S-1.1", "MACE_OMAT_0_medium": "MACE-OMAT-0",
+    "MatterSim_v1_5M": "MatterSim-5M", "PET_OMat_S_v1_0_0": "PET-OMat-S", "Nequix_oam_1": "Nequix-OAM",
+    "NequIP_OAM_L": "NequIP-OAM-L", "MACE-MP0_medium": "MACE-MP-0 medium", "eSEN_30M_OAM": "eSEN-30M-OAM",
+    "SevenNet_mf_ompa": "SevenNet-MF-OMPA", "GRACE_3L_OMAT_large_ft_AM": "GRACE-3L-OMat-L",
+    "GRACE_2L_OMAT_large_ft_AM": "GRACE-2L-OMat-L", "MatterSim_v1_1M": "MatterSim-1M",
+    "eqV2_31M_OMat_MP_sAlex": "eqV2-31M", "SevenNet_nano_6p0": "SevenNet-Nano",
+    "PET_OMat_XS_v1_0_0": "PET-OMat-XS", "NEP89": "NEP89"}
+
+
+def robustness() -> dict:
+    return json.loads((cb.OUT / "robustness.json").read_text())
+
+
+def potentials() -> None:
+    """Constant fitted on the external paths, and the error with and without it."""
+    results = robustness()["external"]["potentials"]["fp_static_on_dft_neb"]
+    order = sorted(results, key=lambda m: results[m]["fitted_constant"]["constant"])
+    fig = plt.figure(figsize=(ps.SINGLE, 128 * MM))
+    left, right = axes_mm(fig, 27, 11, 32, 107), axes_mm(fig, 62, 11, 26, 107)
+    for y, model in enumerate(order):
+        part = results[model]
+        low, high = part["fitted_constant"]["ci95"]
+        colour = MISMATCHED if low > 1.05 else INK
+        if y % 2:
+            for ax in (left, right):
+                ax.axhspan(y - 0.5, y + 0.5, color="#F3F4F6", lw=0, zorder=0)
+        left.plot([low, high], [y, y], color=tint(colour, 0.5), lw=2, solid_capstyle="round", zorder=2)
+        left.plot(part["fitted_constant"]["constant"], y, "o", ms=4, color=colour, mec="white", mew=0.4, zorder=3)
+        raw, corrected = part["mae_raw_eV"], part["mae_held_out_constant_eV"]
+        right.plot([raw, corrected], [y, y], color=tint(colour, 0.5), lw=1.6, zorder=2)
+        right.plot(raw, y, "o", ms=4.6, mfc="white", mec=colour, mew=1, zorder=3)
+        right.plot(corrected, y, "o", ms=3, color=colour, zorder=4)
+    left.axvline(1, color=INK, lw=0.9, ls=(0, (4, 3)), zorder=1)
+    left.set(xlim=(0.65, 2.25), xlabel="Fitted constant")
+    left.set_yticks(range(len(order)), [PUBLISHED[m] for m in order], fontsize=6.5)
+    left.set_xticks([1, 1.5, 2])
+    for label, model in zip(left.get_yticklabels(), order, strict=True):
+        if model in cb.EXTERNAL.values():
+            label.set_fontweight("bold")
+    right.set(xlim=(0, 0.21), xlabel="MAE (eV)")
+    right.set_xticks([0, 0.1, 0.2], ["0", "0.1", "0.2"])
+    right.set_yticks([])
+    right.legend(handles=[Line2D([], [], ls="", marker="o", ms=4.6, mfc="white", mec=INK, mew=1, label="raw"),
+                          Line2D([], [], ls="", marker="o", ms=3, color=INK, label="corrected")],
+                 loc="lower center", bbox_to_anchor=(0.58, 0.99), ncols=2, handletextpad=-0.2, columnspacing=0.2, fontsize=6.5)
+    for ax in (left, right):
+        ax.set_ylim(-0.6, len(order) - 0.4)
+        ax.tick_params(axis="y", length=0)
+    letter(left, "a", left_mm=25)
+    letter(right, "b", left_mm=3)
+    ps.save(fig, "potentials")
+
+
+def transfer() -> None:
     results, external = load("nebdft2k"), load("external")
     fig = plt.figure(figsize=(ps.DOUBLE, 131 * MM))
-    draw_three_errors(fig, test, results["constants"])
+    draw_benefit_and_harm(fig, results["described"]["matched"],
+                          robustness()["nebdft2k"]["constant_in_mismatched_test_hosts"])
     draw_gains(fig, results, external)
     draw_external(fig, pd.read_csv(cb.OUT / "followup_external_paths.csv"), results["constants"],
                   external)
@@ -246,12 +311,9 @@ def transfer(test: pd.DataFrame) -> None:
 def main() -> None:
     ps.use_style()
     test = cb.load_nebdft2k(("test",))
-    records = pd.DataFrame(json.loads((cb.RUN / "transfer/transfer_hop_records.json").read_text()))
-    for name, key in cb.MODELS.items():
-        scaled = records[records.model == key].set_index("hop_id").srt_material_eV
-        test[f"{name} / s"] = test.edge_id.map(scaled).astype(float)
     reference(cb.load_nebdft2k(("train", "val")), test)
-    transfer(test)
+    transfer()
+    potentials()
 
 
 if __name__ == "__main__":

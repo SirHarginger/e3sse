@@ -776,6 +776,8 @@ def test_resume_completes_interrupted_write_without_rewriting_verified_artifacts
 
 def test_repository_safety_hook_blocks_raw_deletion():
     hook = Path(".agents/hooks/safety_guard.py")
+    if not hook.is_file():
+        pytest.skip("checks a development tool that is not distributed")
     blocked = subprocess.run(
         [sys.executable, str(hook)],
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "rm data/raw/x"}}),

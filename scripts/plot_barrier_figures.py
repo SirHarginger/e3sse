@@ -22,7 +22,8 @@ MM = 1 / 25.4
 PRIMARY, TM = "primary", "tm_hubbard_u_secondary"
 SOFTEST, STIFFEST = "M3GNet-MatPES-PBE-v2025.1-PES", "SevenNet-omat"
 FORCE_X, FORCE_Y = (0, 0.6), (-0.15, 0.6)
-N_PROFILES = 5
+N_PROFILES = 4
+SOFT = ("CHGNet", "M3GNet-MP", "M3GNet-MatPES")
 FORMULA_ORDER = ["Li", "Ca", "Ga", "Bi", "Si", "Ge", "N", "O", "S"]
 LEVELS = {
     "Global": "B1_srt_global",
@@ -198,11 +199,11 @@ def draw_split_violins(ax, scales: pd.DataFrame) -> None:
         )
         ax.text(-0.72, middle, text, rotation=90, ha="right", va="center", fontsize=7.5)
     ax.axhline(-0.54, color="#B9BDC4", lw=0.6)
-    ax.text(-0.92, -0.72, "$s$ < 1:", va="center", fontsize=7)
+    ax.text(-0.92, -0.72, r"$\hat{s}$ < 1:", va="center", fontsize=7)
     ax.set(
         xlim=(-0.98, 5.55),
         ylim=(-0.9, 2.12),
-        ylabel=r"Softening scale $s$",
+        ylabel=r"Force scale $\hat{s}$",
         yticks=np.arange(-0.5, 2.1, 0.5),
     )
     ax.set_xticks(range(len(ps.MODELS)), [name for name, _ in ps.MODELS.values()])
@@ -235,7 +236,7 @@ def draw_residual_ridges(ax, scales: pd.DataFrame) -> None:
             print(f"{name} {population}: median rho {values.median():.3f}")
         ax.axhline(row, color="#B9BDC4", lw=0.5, zorder=-10)
         ax.text(0.17, row + 0.47, name, color=color, fontsize=7, fontweight="bold")
-    ax.set(xlim=(0.15, 1.02), ylim=(-0.1, 6.05), xlabel=r"Non-collinear fraction $\rho_F$")
+    ax.set(xlim=(0.15, 1.02), ylim=(-0.1, 6.05), xlabel=r"Non-collinearity $\rho_F$")
     ax.yaxis.set_major_locator(NullLocator())
 
 
@@ -285,11 +286,16 @@ def host_formula(image: ase.Atoms) -> str:
 
 def draw_profiles(axes, hops: pd.DataFrame) -> None:
     images = load_json("transfer", "models", SOFTEST, "single_points.json")["hops"]
-    selected = hops.query("model == @SOFTEST").nlargest(N_PROFILES, "dft_barrier_eV")
-    for ax, hop in zip(axes, selected.itertuples(), strict=True):
-        record = images[hop.hop_id]
-        dft_images = read_dft_images(hop.hop_id, record["relaxed_sha256"])
+    selected = []
+    for hop in hops.query("model == @SOFTEST").sort_values("dft_barrier_eV")[::-1].itertuples():
+        dft_images = read_dft_images(hop.hop_id, images[hop.hop_id]["relaxed_sha256"])
         dft = np.array([image.get_potential_energy() for image in dft_images])
+        if 0 < dft.argmax() < len(dft) - 1:  # an endpoint maximum is not a saddle
+            selected.append((hop, dft_images, dft))
+        if len(selected) == N_PROFILES:
+            break
+    for ax, (hop, dft_images, dft) in zip(axes, selected, strict=True):
+        record = images[hop.hop_id]
         raw = np.array(record["ml_image_energies_eV"])
         curves = [
             (dft - dft.min(), hop.dft_barrier_eV, ps.DFT, "o"),
@@ -346,7 +352,7 @@ def draw_profiles(axes, hops: pd.DataFrame) -> None:
             fontweight="bold",
         )
         ax.text(
-            0.05, 0.86, f"$s$ = {hop.s_material:.2f}", transform=ax.transAxes, va="top", fontsize=7
+            0.05, 0.86, f"$\\hat{{s}}$ = {hop.s_material:.2f}", transform=ax.transAxes, va="top", fontsize=7
         )
         ax.set(xlim=(-0.08, 1.71), ylim=(-0.12, 3.1), yticks=range(4), xticks=[0, 0.5, 1])
         ax.tick_params(labelleft=ax is axes[0], right=False)
@@ -364,7 +370,8 @@ def draw_parity(axes, hops: pd.DataFrame, results: dict) -> None:
         ax.plot(limits, limits, color="black", lw=0.9, ls=(0, (4, 2.5)), zorder=0)
         ax.text(0.05, 0.955, title, transform=ax.transAxes, va="top", fontsize=8, fontweight="bold")
         ax.text(0.05, 0.878, "MAE (eV)", transform=ax.transAxes, va="top", fontsize=7)
-        for row, (model, (_, color)) in enumerate(ps.MODELS.items()):
+        soft = [item for item in ps.MODELS.items() if item[1][0] in SOFT]
+        for row, (model, (_, color)) in enumerate(soft):
             data = hops[hops["model"] == model]
             mae = results[model]["methods"]["B3_srt_material"][key]["mae_eV"]
             ax.scatter(
@@ -377,8 +384,8 @@ def draw_parity(axes, hops: pd.DataFrame, results: dict) -> None:
                 linewidth=0.4,
             )
             ax.text(
-                0.05 + 0.125 * (row % 3),
-                0.81 - 0.068 * (row // 3),
+                0.05 + 0.125 * row,
+                0.81,
                 f"{mae:.2f}",
                 color=color,
                 fontsize=7.2,

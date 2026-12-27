@@ -26,11 +26,18 @@ dist/
 *.hdf5
 .DS_Store
 Thumbs.db
-.ai-setup-backups/
-.claude/settings.local.json
-.github/copilot/settings.local.json
 /REMOTE_OUTPUTS_ROOT
-# Kept local: manuscript, its number ledger, personal agent settings
+
+# Not needed to reproduce the results: manuscript, notes, editor and coding-agent files
 /paper/
+/notebooks/
 /docs/paper_numbers.md
+/docs/research/novelty_boundary.md
+/AGENTS.md
+/CLAUDE.md
+/.agents/
+/.claude/
 /.codex/
+/.github/
+/.vscode/
+/.ai-setup-backups/
