@@ -50,7 +50,7 @@ The protocol of the published run is `ddcca58a0845...`, layered on the historica
 Use a clean worktree at a reviewed commit. Everything after step 1 needs the full datasets, environments and checkpoints.
 
 ```bash
-bash .agents/scripts/validate_repo.sh
+python -m pytest -q
 PROD="python scripts/run_e3sse_production.py --config configs/production_execution.json"
 
 $PROD --stage all --dry-run > "$TMPDIR/production_dry_run.json"      # 1. plan; launches nothing
