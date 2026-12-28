@@ -479,6 +479,9 @@ def draw_predictions(fig) -> None:
         ax.scatter(values, y + offsets, s=7, color=colours, edgecolor="white", lw=0.25, zorder=2)
         ax.text(0.056, y + 0.31, f"{(values < 0.5).sum()} of {len(values)}", fontsize=7, color=INK, va="center")
         ticks.append((y, label))
+    dft = json.loads((ps.ROOT / "outputs/paper/candidate_dft.json").read_text())
+    checked = [r["predicted_eV"] for r in dft.values() if isinstance(r, dict)]
+    ax.scatter(checked, [0] * len(checked), s=38, facecolor="none", edgecolor=INK, lw=0.9, zorder=3)
     ax.axhline(1.5, color="#B9BEC6", lw=0.8)
     ax.axvline(0.5, color=INK, lw=0.9, ls=(0, (4, 3)), zorder=1)
     ax.set(xscale="log", xlim=(0.05, 11), ylim=(-0.5, 3.6), xlabel="Predicted barrier (eV)")

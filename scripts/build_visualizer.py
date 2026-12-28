@@ -126,6 +126,24 @@ def correction(frame: pd.DataFrame, stored: dict, constants: dict) -> dict:
     return out
 
 
+def dft_check() -> list[dict]:
+    """Predicted and DFT energies on the path of each candidate, from the lowest image."""
+    out = []
+    for name, row in json.loads((cb.OUT / "candidate_dft.json").read_text()).items():
+        if not isinstance(row, dict):
+            continue
+        images = len(row["predicted_profile_eV"])
+        entry = {"name": name, "decision": row["decision"]}
+        for key, profile in (("ml", row["predicted_profile_eV"]), ("nm", row["nm"]["profile_eV"]), ("sp", row["sp"]["profile_eV"])):
+            if len(profile) < images:  # half of a symmetric path was computed
+                profile = profile + profile[-2::-1]
+            entry[key] = (np.array(profile) - min(profile)).round(4).tolist()
+        check(f"{name} predicted", max(entry["ml"]), row["predicted_eV"], 1e-4)
+        check(f"{name} DFT", max(entry["sp"]), row["sp"]["barrier_eV"], 1e-4)
+        out.append(entry)
+    return out
+
+
 def collect() -> dict:
     test, external, develop = results("nebdft2k"), results("external"), results("develop")
     hops = cb.load_nebdft2k(("test",))
@@ -158,7 +176,7 @@ def collect() -> dict:
         "funnel": [candidates, int(funnel["gate1"]),
                    int(funnel["ml_neb_converged"]), int(funnel["wcs_run"]),
                    int(funnel["selected"])],
-        "simulation": simulation,
+        "simulation": simulation, "candidates": dft_check(),
     }
 
 
