@@ -53,7 +53,7 @@ def draw_hosts(fig, development: pd.DataFrame, test: pd.DataFrame) -> None:
         ax = axes_mm(fig, left, 76, 54, 54)
         for data, face, edge, size in ((development, tint(colour, 0.45), "none", 9),
                                        (test, colour, "white", 17)):
-            rows = data[data.host == host]
+            rows = data[(data.host == host) & (data.dft <= 8) & (data["SevenNet-OMat"] <= 8)]
             ax.scatter(rows.dft, rows["SevenNet-OMat"], s=size, color=face, edgecolor=edge, lw=0.4,
                        alpha=0.75 if edge == "none" else 1, zorder=2 if edge == "none" else 3)
         root_scale(ax, 8, [0, 0.1, 0.5, 1, 2, 4, 8])
@@ -64,6 +64,7 @@ def draw_hosts(fig, development: pd.DataFrame, test: pd.DataFrame) -> None:
         ax.set_xlabel("DFT barrier (eV)")
         if host == "matched":
             ax.set_ylabel("SevenNet-OMat barrier (eV)")
+            ax.text(0.03, 0.96, "square-root axes", transform=ax.transAxes, va="top", fontsize=7, color=MUTED)
             letter(ax, "a", up_mm=1)
             ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=3.4, mfc=tint(MUTED, 0.5), mec="none",
                                       label="Train and validation"),
@@ -93,7 +94,7 @@ def draw_ratio(fig, develop: dict, test: dict) -> None:
     ax.set_xticklabels(["0.5", "1", "2", "5", "10"])
     ax.xaxis.set_minor_formatter(NullFormatter())
     ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=4.5, mfc="white", mec=MUTED, mew=1.2,
-                              label="Train/val."),
+                              label="Train and val."),
                        Line2D([], [], ls="", marker="o", ms=4.5, color=MUTED, label="Test")],
               loc="lower center", bbox_to_anchor=(0.4, 0.99), ncols=2, handletextpad=0,
               columnspacing=0.6)
@@ -106,7 +107,7 @@ def strip(ax, values, x: float, colour: str, rng) -> None:
                edgecolor="white", lw=0.25, zorder=2)
     ax.plot([x - 0.24, x + 0.24], [np.median(values)] * 2, color=INK, lw=1.8, zorder=3,
             solid_capstyle="butt")
-    ax.text(x, 3.2e-4, f"{np.median(values):.3f}", fontsize=7, ha="center", va="center", color=INK,
+    ax.text(x, 7e-5, f"{np.median(values):.3f}", fontsize=7, ha="center", va="center", color=INK,
             fontweight="bold")
 
 
@@ -121,7 +122,7 @@ def draw_charge(fig, explore: dict) -> None:
                            else f"reduced\n({len(values)})"))
         ax.text(0.5 + 2.4 * i, 14, metal, ha="center", va="top", fontsize=9, fontweight="bold")
     ax.set_yscale("log")
-    ax.set(ylim=(1.8e-4, 20), xlim=(-0.6, 6.5), ylabel="SevenNet-OMat error (eV)")
+    ax.set(ylim=(3e-5, 20), xlim=(-0.6, 6.5), ylabel="SevenNet-OMat error (eV)")
     ax.set_yticks([0.001, 0.01, 0.1, 1, 10], ["0.001", "0.01", "0.1", "1", "10"])
     ax.set_xticks([x for x, _ in labels], [t for _, t in labels])
     ax.tick_params(axis="x", length=0)
@@ -147,7 +148,7 @@ def draw_relaxation(fig, explore: dict) -> None:
                        Line2D([], [], ls="", color=MUTED, marker="o", ms=4.6, label="Relaxed path"),
                        Line2D([], [], color=MATCHED, lw=2.5, label="Matched"),
                        Line2D([], [], color=MISMATCHED, lw=2.5, label="Mismatched")],
-              loc="lower center", bbox_to_anchor=(0.5, 0.99), ncols=4, columnspacing=0.8, handlelength=1.1, handletextpad=0.4)
+              loc="lower center", bbox_to_anchor=(0.5, 0.99), ncols=4, columnspacing=0.6, handlelength=1, handletextpad=0.3)
     letter(ax, "d")
 
 
@@ -208,6 +209,7 @@ def draw_external(fig, paths: pd.DataFrame, constants: dict, result: dict) -> No
         ax.set_xlabel("External DFT barrier (eV)")
         if i == 0:
             ax.set_ylabel("Predicted barrier (eV)")
+            ax.text(0.03, 0.96, "square-root axes", transform=ax.transAxes, va="top", fontsize=7, color=MUTED)
             letter(ax, "c", left_mm=11)
 
 
@@ -229,7 +231,7 @@ def draw_gains(fig, test: dict, result: dict) -> None:
             ax.plot(gain["estimate"], y0 + offset, "o", ms=5, color=COLOUR[name], mec="white",
                     mew=0.5, zorder=3)
     ax.axvline(0, color=INK, lw=0.9, ls=(0, (4, 3)), zorder=1)
-    ax.set(xlim=(-0.04, 0.235), ylim=(-0.5, 3.5), xlabel="Error removed by the constant (eV)")
+    ax.set(xlim=(-0.04, 0.235), ylim=(-0.5, 3.5), xlabel="Reduction in MAE (eV)")
     ax.set_yticks(range(4), [label for label, _ in groups][::-1])
     ax.tick_params(axis="y", length=0)
     ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=5, color=COLOUR[n], label=n)
@@ -266,7 +268,7 @@ def potentials() -> None:
     for y, model in enumerate(order):
         part = results[model]
         low, high = part["fitted_constant"]["ci95"]
-        colour = MISMATCHED if low > 1.05 else INK
+        colour = ps.RAW if low > 1.05 else INK
         if y % 2:
             for ax in (left, right):
                 ax.axhspan(y - 0.5, y + 0.5, color="#F3F4F6", lw=0, zorder=0)
@@ -278,7 +280,7 @@ def potentials() -> None:
         right.plot(corrected, y, "o", ms=3, color=colour, zorder=4)
     left.axvline(1, color=INK, lw=0.9, ls=(0, (4, 3)), zorder=1)
     left.set(xlim=(0.65, 2.25), xlabel="Fitted constant")
-    left.set_yticks(range(len(order)), [PUBLISHED[m] for m in order], fontsize=6.5)
+    left.set_yticks(range(len(order)), [PUBLISHED[m] for m in order], fontsize=7)
     left.set_xticks([1, 1.5, 2])
     for label, model in zip(left.get_yticklabels(), order, strict=True):
         if model in cb.EXTERNAL.values():
@@ -288,7 +290,7 @@ def potentials() -> None:
     right.set_yticks([])
     right.legend(handles=[Line2D([], [], ls="", marker="o", ms=4.6, mfc="white", mec=INK, mew=1, label="raw"),
                           Line2D([], [], ls="", marker="o", ms=3, color=INK, label="corrected")],
-                 loc="lower center", bbox_to_anchor=(0.58, 0.99), ncols=2, handletextpad=-0.2, columnspacing=0.2, fontsize=6.5)
+                 loc="lower center", bbox_to_anchor=(0.58, 0.99), ncols=2, handletextpad=-0.2, columnspacing=0.2, fontsize=7)
     for ax in (left, right):
         ax.set_ylim(-0.6, len(order) - 0.4)
         ax.tick_params(axis="y", length=0)

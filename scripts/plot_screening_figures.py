@@ -22,7 +22,7 @@ MATCHED, MISMATCHED = "#1F6FB4", "#D9642B"
 MODEL_IDS = list(ps.MODELS)
 NAMES = [name for name, _ in ps.MODELS.values()]
 COLOURS = [colour for _, colour in ps.MODELS.values()]
-TICK_NAMES = [name.replace("M3GNet-", "M3GNet-\n").replace("-OMat", "-\nOMat")
+TICK_NAMES = [name.replace("M3GNet-", "M3GNet-\n").replace("-OMat", "-\nOMat").replace("Net-0", "Net-\n0")
               .replace("MACE-", "MACE-\n") for name in NAMES]
 WHITE_EDGE = {"markeredgecolor": "white", "markeredgewidth": 0.7}
 
@@ -81,23 +81,23 @@ def draw_blow_up(fig, hops: pd.DataFrame) -> None:
     ax.set_yticks([0.001, 0.01, 0.1, 1, 10, 100], ["0.001", "0.01", "0.1", "1", "10", "100"])
     worst = data.loc[data.corrected_error.idxmax()]
     ax.annotate(f"{worst.corrected_error:.0f} eV", (worst.s_material, worst.corrected_error),
-                (-1, 7), textcoords="offset points", va="center", fontsize=7.5,
+                (5, 6), textcoords="offset points", va="center", fontsize=7.5,
                 color=INK, fontweight="bold")
     colorbar = fig.colorbar(points, cax=bar, orientation="horizontal", ticks=[0.3, 0.7, 0.9, 1])
     colorbar.solids.set_edgecolor("face")
-    bar.tick_params(labelsize=6.5, length=2, top=False)
+    bar.tick_params(labelsize=7, length=2, top=False)
     bar.set_title(r"Non-collinearity $\rho_F$", fontsize=7, pad=2.5)
 
     bins = np.geomspace(0.004, 2, 46)
     top.hist([passed.s_material, rejected.s_material], bins, stacked=True,
-             color=["#1F6FB4", "#F0B795"], lw=0)
+             color=[ps.GATED, "#C9CDD5"], lw=0)
     top.set_yticks([])
     top.tick_params(which="both", labelbottom=False, bottom=False, top=False)
     top.spines[["top", "left", "right"]].set_visible(False)
     top.text(0.02, 0.84, f"Rejected by gate ({len(rejected)})", transform=top.transAxes,
-             color="#B34E1B", fontsize=7, va="center")
+             color=MUTED, fontsize=7, va="center")
     top.text(0.02, 0.48, f"Passed gate, outlined ({len(passed)})", transform=top.transAxes,
-             color="#1F6FB4", fontsize=7, va="center")
+             color="#1E7551", fontsize=7, va="center")
     letter(top, "a", up_mm=-2)
 
 
@@ -131,7 +131,7 @@ def draw_error_violins(fig, hops: pd.DataFrame, summary: dict) -> None:
     ax.text(-0.62, 1.03, "MAE (eV)", transform=ax.get_xaxis_transform(), ha="right",
             va="center", fontsize=7.5)
     ax.set(yscale="log", xlim=(-1.75, 5.55), ylim=(1e-4, 2e4), ylabel="Barrier error (eV)")
-    ax.set_xticks(range(6), TICK_NAMES, fontsize=6.6)
+    ax.set_xticks(range(6), TICK_NAMES, fontsize=7)
     ax.tick_params(axis="x", length=0)
     ax.set_yticks([0.001, 0.01, 0.1, 1, 10, 100], ["0.001", "0.01", "0.1", "1", "10", "100"])
     ax.minorticks_off()
@@ -164,12 +164,12 @@ def draw_risk_coverage(fig) -> None:
         ax.plot(curve.coverage, curve.risk_eV, color=colour, lw=1.7)
     for y, end, name, colour in zip(spread(np.array(ends), 0.019), ends, NAMES, COLOURS,
                                     strict=True):
-        ax.annotate(name, (1.0, end), (1.045, y), color=colour, fontsize=7, va="center",
+        ax.annotate(name, (1.0, end), (1.045, y), color=ps.TEXT.get(colour, colour), fontsize=7, va="center",
                     annotation_clip=False,
                     arrowprops={"arrowstyle": "-", "color": colour, "lw": 0.6,
                                 "shrinkA": 0, "shrinkB": 0})
     ax.set(xlim=(0, 1), ylim=(0, 0.37), xlabel=r"Fraction of hops kept, lowest $\rho_F$ first",
-           ylabel="Mean corrected error (eV)")
+           ylabel="MAE of corrected barriers (eV)")
     ax.set_yticks([0, 0.1, 0.2, 0.3])
     letter(ax, "c")
 
@@ -187,7 +187,7 @@ def draw_ranking_gain(fig) -> None:
                    - records[model]["random_aurc_selective"])
         ax.plot(by_size, y + 0.27, "D", ms=3.6, mfc="white", mec=INK, mew=0.8)
     ax.axvline(0, color=INK, lw=0.8, ls=(0, (4, 3)))
-    ax.set(xlim=(-0.21, 0.1), ylim=(5.6, -0.95), xlabel="Risk change against\nrandom order (eV)")
+    ax.set(xlim=(-0.21, 0.1), ylim=(5.6, -0.95), xlabel="Change in AURC against\nrandom order (eV)")
     ax.set_yticks(range(6), NAMES)
     ax.set_xticks([-0.2, -0.1, 0, 0.1], ["−0.2", "−0.1", "0", "0.1"])
     ax.tick_params(axis="y", length=0)
@@ -251,8 +251,9 @@ def draw_fdr_power(fig, results: dict, predictor: str, title: str, left: float, 
             "arrowstyle": "-|>,head_width=0.22,head_length=0.45", "color": colour, "lw": 1.5,
             "shrinkA": 3, "shrinkB": 3,
             "connectionstyle": f"arc3,rad={0.12 if ends[0][0] - ends[1][0] > 0.1 else 0}"})
-        ax.plot(*ends[0], "o", ms=5.5, mfc="white", mec=colour, mew=1.4, zorder=4)
-        ax.plot(*ends[1], "o", ms=6, color=colour, zorder=5, **WHITE_EDGE)
+        marker = ps.MARKERS[NAMES[MODEL_IDS.index(model)]]
+        ax.plot(*ends[0], marker, ms=5.5, mfc="white", mec=colour, mew=1.4, zorder=4)
+        ax.plot(*ends[1], marker, ms=6, color=colour, zorder=5, **WHITE_EDGE)
     ax.set(xlim=(0.5, 1.04), ylim=(0, 0.4), xlabel="Power")
     ax.set_yticks([0, 0.1, 0.2, 0.3, 0.4])
     ax.text(0.03, 0.95, title, transform=ax.transAxes, va="top", fontsize=8.5)
@@ -280,7 +281,7 @@ def draw_power_change(fig, results: dict) -> None:
         ax.set_xticks([-0.05, 0.05], minor=True)
         ax.set_yticks(range(6), NAMES if name else [])
         ax.tick_params(axis="y", length=0)
-        ax.set_title(f"Threshold {threshold} eV", fontsize=8, pad=4)
+        ax.set_title(f"$c$ = {threshold} eV", fontsize=8, pad=4)
         if name:
             letter(ax, name, left_mm=23, up_mm=6)
             ax.legend(handles=[Line2D([], [], marker=m, ls="", ms=5, color=MUTED, label=label)
@@ -326,7 +327,7 @@ def selection() -> None:
                                                                strict=True))
     first.set_ylabel("Realised false discovery rate")
     second.set_ylabel("")
-    first.legend(handles=[Line2D([], [], marker="o", ls="", ms=5.5, color=colour, label=name)
+    first.legend(handles=[Line2D([], [], marker=ps.MARKERS[name], ls="", ms=5.5, color=colour, label=name)
                           for name, colour in zip(NAMES, COLOURS, strict=True)],
                  loc="lower left", ncol=2, handletextpad=0.2, columnspacing=1)
     second.legend(handles=[
@@ -355,8 +356,8 @@ def screening_stages() -> list[tuple[int, str, str]]:
     counts = load("discovery_selection/discovery_selection.json")["funnel"]["counts"]
     outside = sides["Q", "excluded_gate0"]
     return [
-        (outside + counts["gate1"], "candidate systems", "outside element or\nhop-length support"),
-        (counts["gate1"], "within support", "path not built"),
+        (outside + counts["gate1"], "candidate systems", "elements or hop length\nnot in the reference data"),
+        (counts["gate1"], "covered", "path not built"),
         (counts["ml_neb_attempted"], "ML-NEB runs", "not converged"),
         (counts["ml_neb_converged"], "converged", "used to fit\nweights"),
         (counts["wcs_run"], "tested", "not selected"),
@@ -403,8 +404,8 @@ def draw_pruning(fig, ratio: dict) -> None:
     """Chance of a non-empty list with a perfect predictor, against effective sample size."""
     ax = axes_mm(fig, 13, 12, 50, 48)
     settings = pd.DataFrame(followup("pruning")["settings"])
-    styles = (("random_nonempty", MATCHED, "o", "Random pruning"),
-              ("deterministic_nonempty", MISMATCHED, "s", "Deterministic pruning"))
+    styles = (("random_nonempty", "#7F4C98", "o", "Random pruning"),
+              ("deterministic_nonempty", "#5F6570", "s", "Deterministic pruning"))
     for (_, rows), dash in zip(settings.groupby("calibration"), ((None, None), (5, 1.5), (1.5, 1.2)),
                                strict=True):
         for key, colour, marker, _ in styles:
@@ -418,7 +419,7 @@ def draw_pruning(fig, ratio: dict) -> None:
     ax.axvline(effective, color=INK, lw=1, ls=(0, (4, 3)), zorder=0)
     for key, colour, marker, _ in styles:
         ax.plot(effective, real[key], marker=marker, ms=7, mfc="white", mec=colour, mew=1.6, zorder=5)
-    ax.text(effective * 0.9, 0.4, "this screen's weights", rotation=90, ha="right", va="center", fontsize=7,
+    ax.text(effective * 1.08, 0.36, "first screen", rotation=90, ha="left", va="center", fontsize=7,
             color=INK)
     ax.set(xscale="log", xlim=(6, 1500), ylim=(-0.04, 1.06), xlabel="Effective calibration size",
            ylabel="Chance of a non-empty list")
@@ -444,7 +445,7 @@ def draw_elimination(fig) -> None:
         ax.text(0.355, y["estimate"] + 0.035, host.capitalize(), fontsize=7.5, color=colour,
                 fontweight="bold", ha="right")
     ax.text(0.05, 0.97, "target", ha="center", va="top", fontsize=7.5, color=MUTED)
-    ax.set(xlim=(0, 0.37), ylim=(0, 1), xlabel="Fast hops lost", ylabel="Hops discarded")
+    ax.set(xlim=(0, 0.37), ylim=(0, 1), xlabel="Share of fast hops lost", ylabel="Share of hops discarded")
     ax.set_xticks([0, 0.1, 0.2, 0.3], ["0", "0.1", "0.2", "0.3"])
     ax.legend(handles=[Line2D([], [], ls="", marker="o", ms=5.5, color=MUTED, label="uMLIP"),
                        Line2D([], [], ls="", marker="D", ms=4.5, mfc="white", mec=MUTED, mew=1.2, label="Bond valence")],
