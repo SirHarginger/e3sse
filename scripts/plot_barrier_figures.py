@@ -102,7 +102,7 @@ def draw_force_density(axes, colorbar_axis, hops: pd.DataFrame) -> None:
         line = np.array(FORCE_X)
         ax.plot(line, line, color="black", lw=0.9, ls=(0, (4, 2.5)))
         ax.plot(line, slope * line, color=ps.RAW, lw=1.6)
-        ax.text(0, 1.025, name, color=color, fontsize=8, fontweight="bold", transform=ax.transAxes)
+        ax.text(0, 1.025, name, color=ps.TEXT.get(color, color), fontsize=8, fontweight="bold", transform=ax.transAxes)
         ax.text(
             1,
             1.025,
@@ -180,8 +180,8 @@ def draw_split_violins(ax, scales: pd.DataFrame) -> None:
                 f"{below:.1f}%",
                 ha="right" if side < 0 else "left",
                 va="center",
-                fontsize=6.8,
-                color=color,
+                fontsize=7,
+                color=ps.TEXT.get(color, color),
                 fontweight="bold" if side < 0 else "normal",
             )
     for text, tip, middle in (("stiffer", 1.75, 1.4), ("softer", 0.25, 0.6)):
@@ -208,7 +208,7 @@ def draw_split_violins(ax, scales: pd.DataFrame) -> None:
     )
     ax.set_xticks(range(len(ps.MODELS)), [name for name, _ in ps.MODELS.values()])
     for tick, (_, color) in zip(ax.get_xticklabels(), ps.MODELS.values(), strict=True):
-        tick.set(color=color, fontweight="bold")
+        tick.set(color=ps.TEXT.get(color, color), fontweight="bold")
     ax.tick_params(axis="x", length=0)
     handles = [
         Patch(facecolor="#5F646D", label="without TM/U (284 hops)"),
@@ -235,7 +235,7 @@ def draw_residual_ridges(ax, scales: pd.DataFrame) -> None:
             ax.plot(grid, row + density, color=color, lw=0.7, zorder=4 - row)
             print(f"{name} {population}: median rho {values.median():.3f}")
         ax.axhline(row, color="#B9BDC4", lw=0.5, zorder=-10)
-        ax.text(0.17, row + 0.47, name, color=color, fontsize=7, fontweight="bold")
+        ax.text(0.17, row + 0.47, name, color=ps.TEXT.get(color, color), fontsize=7, fontweight="bold")
     ax.set(xlim=(0.15, 1.02), ylim=(-0.1, 6.05), xlabel=r"Non-collinearity $\rho_F$")
     ax.yaxis.set_major_locator(NullLocator())
 
@@ -329,7 +329,7 @@ def draw_profiles(axes, hops: pd.DataFrame) -> None:
                 barrier + 0.06,
                 f"{barrier:.2f}",
                 color=color,
-                fontsize=6.5,
+                fontsize=7,
                 ha="center",
                 va="bottom",
                 zorder=5,
@@ -357,7 +357,7 @@ def draw_profiles(axes, hops: pd.DataFrame) -> None:
         ax.set(xlim=(-0.08, 1.71), ylim=(-0.12, 3.1), yticks=range(4), xticks=[0, 0.5, 1])
         ax.tick_params(labelleft=ax is axes[0], right=False)
     axes[0].set_ylabel("Relative energy (eV)")
-    axes[2].set_xlabel("Reaction coordinate")
+    axes[1].set_xlabel("Position of the image along the path (0: first, 1: last)", x=1)
 
 
 def draw_parity(axes, hops: pd.DataFrame, results: dict) -> None:
@@ -371,13 +371,14 @@ def draw_parity(axes, hops: pd.DataFrame, results: dict) -> None:
         ax.text(0.05, 0.955, title, transform=ax.transAxes, va="top", fontsize=8, fontweight="bold")
         ax.text(0.05, 0.878, "MAE (eV)", transform=ax.transAxes, va="top", fontsize=7)
         soft = [item for item in ps.MODELS.items() if item[1][0] in SOFT]
-        for row, (model, (_, color)) in enumerate(soft):
+        for row, (model, (name, color)) in enumerate(soft):
             data = hops[hops["model"] == model]
             mae = results[model]["methods"]["B3_srt_material"][key]["mae_eV"]
             ax.scatter(
                 data["dft_barrier_eV"],
                 data[column],
                 s=17,
+                marker=ps.MARKERS[name],
                 color=color,
                 alpha=0.8,
                 edgecolor="white",
@@ -387,7 +388,7 @@ def draw_parity(axes, hops: pd.DataFrame, results: dict) -> None:
                 0.05 + 0.125 * row,
                 0.81,
                 f"{mae:.2f}",
-                color=color,
+                color=ps.TEXT.get(color, color),
                 fontsize=7.2,
                 fontweight="bold",
                 transform=ax.transAxes,
@@ -417,8 +418,9 @@ def draw_error_by_level(ax, results: dict, linear: dict) -> None:
             "MAE raw/global/family/material/own path/linear",
             " ".join(f"{error:.3f}" for error in errors),
         )
-        ax.plot(range(4), errors[:4], "o-", color=color, ms=5, mec="white", mew=0.6, lw=1.6)
-        ax.plot([4, 5], errors[4:], "D", color="white", mec=color, mew=1.2, ms=4.2)
+        marker = ps.MARKERS[name]
+        ax.plot(range(4), errors[:4], marker + "-", color=color, ms=5.4, mec="white", mew=0.6, lw=1.6)
+        ax.plot([4, 5], errors[4:], marker, color="white", mec=color, mew=1.2, ms=4.6)
     ax.text(4.5, 0.485, "comparators", ha="center", va="top", fontsize=7.5)
     ax.set(xlim=(-0.4, 5.5), ylim=(0, 0.5), ylabel="Barrier MAE (eV)")
     ax.set_xticks(range(6), ["Raw", *LEVELS, "Linear\nfit"])
@@ -450,7 +452,7 @@ def plot_barriers(hops: pd.DataFrame) -> None:
     ]
     figure.legend(handles=curves, loc="lower center", bbox_to_anchor=(0.52, 0.94), ncols=3)
     models = [
-        Line2D([], [], ls="", color=color, marker="o", ms=5, label=label)
+        Line2D([], [], ls="", color=color, marker=ps.MARKERS[label], ms=5, label=label)
         for label, color in ps.MODELS.values()
     ]
     figure.legend(

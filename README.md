@@ -47,10 +47,8 @@ python scripts/fetch_data.py --tier 5            # independent DFT paths and res
 
 **2. Get the model predictions** (30 MB)
 
-> [!NOTE]
-> The link to `lithium-barrier-outputs.tar.gz` will be added here when its DOI is issued. Save the file in the repository folder.
-
 ```bash
+curl -LO https://github.com/SirHarginger/e3sse/releases/download/v1.0.0/lithium-barrier-outputs.tar.gz
 tar -xzf lithium-barrier-outputs.tar.gz          # creates outputs/
 sha256sum -c --quiet outputs/SHA256SUMS          # no message means every file is intact
 ```
@@ -82,6 +80,7 @@ python scripts/confirm_barrier_findings.py external $EXTERNAL
 python scripts/explore_barrier_errors.py $EXTERNAL
 python scripts/check_robustness.py $RESULTS
 python scripts/screen_matched_candidates.py
+python scripts/compare_selection_rules.py
 
 diff -r outputs/paper outputs/paper_reference    # no output means identical to the published results
 ```
@@ -94,7 +93,7 @@ Other versions of NumPy or pandas can change the last digits.
 python scripts/plot_barrier_figures.py           # Figures 2 and 4
 python scripts/plot_followup_figures.py          # Figures 3, 5 and 6
 python scripts/plot_screening_figures.py         # Figures 7 and S1 to S3
-python scripts/build_visualizer.py               # Video S1; needs Chrome, Node 22 and ffmpeg
+python scripts/build_visualizer.py               # optional video; needs Chrome, Node 22 and ffmpeg
 ```
 
 Figure 1 is a drawing and contains no data.
@@ -104,10 +103,11 @@ Figure 1 is a drawing and contains no data.
 | Constants; tests H1 and H2 (Tables 1 and 2) | `followup_develop.json`, `followup_nebdft2k.json` |
 | Test H3 on independent data | `followup_external.json` |
 | Force scale and first screen | `posthoc_results.json`, `followup_pruning.json` |
-| Tables S1 and S6 | `tables/barriers.tex`, `tables/selection.tex` |
+| Tables S3 and S4 | `tables/selection.tex`, `tables/barriers.tex` |
 | Host classes, relaxed paths | `followup_explore.json` |
-| Robustness, 32 potentials, causes of the empty screen | `robustness.json` |
-| Second screen | `matched_screen.json`, `matched_screen.csv` |
+| Robustness, 32 potentials, limits of the low candidates | `robustness.json` |
+| Second screen, Table S8 | `matched_screen.json`, `matched_screen.csv` |
+| Why the first screen was empty; selection rules on known barriers, Tables S6 and S7 | `selection_rules.json` |
 
 ## Repeat the model calculations
 

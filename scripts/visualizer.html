@@ -297,7 +297,7 @@ function simulate(t) {
       text(`with ${n.toLocaleString("en-US")} known barriers`, X(3) + 130, y + shift, 31, colour, { weight: 700 }); });
   });
   faded(ramp(t, 5.2, 0.6), () => { ["Three reasons for the empty list:", "1. some known barriers misled the test", "2. the rule was strict: 54 barriers,", "    strong difference", "3. only 7 of 74 looked fast"].forEach((s, i) => text(s, 1290, 262 + i * 44, i ? 30 : 34, INK, { weight: i ? 400 : 700 })); ["A second screen, of 28 candidates in", "matched hosts, avoided 1 and 2.", "It was also empty."].forEach((s, i) => text(s, 1290, 612 + i * 42, 30, INK)); });
-  note("Simulated with the strict pruning rule used in the study, at a 20% false-discovery limit.", t, 5.2);
+  note("Simulated with 45% fast candidates and the strict pruning rule of the study, at a 20% false-discovery limit.", t, 5.2);
 }
 function recipe(t) {
   heading("Three steps to a barrier you can use", "What this study recommends before trusting a pretrained model", t);

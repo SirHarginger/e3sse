@@ -92,6 +92,14 @@ def least_absolute_line(x: np.ndarray, y: np.ndarray, start: float) -> np.ndarra
     return min(fits, key=lambda f: f.fun).x
 
 
+def constant_against_raw(data: pd.DataFrame, model: str, constant: float) -> dict:
+    scaled = data.assign(corrected=data[model] * constant)
+    raw, corrected = (data[model] - data.dft).abs(), (scaled.corrected - data.dft).abs()
+    return {"hops": len(data), "mae_raw_eV": float(raw.mean()), "mae_corrected_eV": float(corrected.mean()),
+            "improved": int((corrected < raw).sum()),
+            "reduction": cb.report(cb.error_gap(scaled, "corrected", model), cb.mean_gap, 0.0)}
+
+
 def nebdft2k() -> dict:
     development, test = load(("train", "val")), load(("test",))
     matched = development[development.host == "matched"].reset_index(drop=True)
@@ -115,6 +123,16 @@ def nebdft2k() -> dict:
         "constants": {m: {"all": slope(matched, m),
                           **{a: slope(matched[matched.anion == a], m) for a in ("O", "S", "N")}}
                       for m in cb.MODELS}}
+    everything = pd.concat([development, test])
+    without = everything[(everything.host == "mismatched") & ~everything.system.str.split("-").map(
+        lambda elements: bool({"O", "F"} & set(elements)))]
+    out["counts"]["mismatched_hops_without_O_or_F"] = [len(without), int((everything.host == "mismatched").sum())]
+    out["class_ratio_after_constant"] = {
+        m: class_ratio(test.assign(**{m: test[m] * constants[m]}), "host", m) for m in cb.MODELS}
+    sizes = {"DFT barrier": good.dft < cb.FAST_EV, "SevenNet-OMat prediction": good["SevenNet-OMat"] < cb.FAST_EV}
+    out["constant_by_barrier_size"] = {
+        f"{name} {side} 0.5 eV": {m: constant_against_raw(good[mask], m, constants[m]) for m in cb.SOFT}
+        for name, low in sizes.items() for side, mask in (("below", low), ("from", ~low))}
     out["constant_in_mismatched_test_hosts"], out["baselines"] = {}, {}
     rng = np.random.default_rng(0)
     systems = list(matched.groupby("system").indices.values())
@@ -208,6 +226,8 @@ def external(rows: list[dict], cells: dict[str, Counter], pool: ProcessPoolExecu
                                        for k in (1.0, 1.2, 1.3, 1.35, 1.4, 1.5, constants[m])}}
     mismatched = lithium[lithium.charge_host == "mismatched"]
     out["mismatched_lithium_paths"] = {"paths": len(mismatched), "systems": int(mismatched.system.nunique())}
+    out["mismatched_lithium_paths"]["constant"] = {
+        m: constant_against_raw(mismatched, m, constants[m]) for m in cb.SOFT}
     out["potentials"] = {}
     for protocol in (STATIC, RELAXED):
         table = barriers.loc[protocol]
@@ -245,7 +265,7 @@ def weighted_lists(dft, predicted, weight, new_predicted, new_weight, rng, level
         weighted_conformalized_selection,
     )
     n, m = len(dft), len(new_predicted)
-    v, v_new = orient_low_barrier_scores(dft, predicted, new_predicted, cb.FAST_EV)
+    v, v_new = orient_low_barrier_scores(predicted, dft, new_predicted, cb.FAST_EV)
     keys = rng.permutation(n + m)
     strict = weighted_conformalized_selection(v, weight, v_new, new_weight, level,
                                               calibration_tie_keys=keys[:n], test_tie_keys=keys[n:])["selected"]
@@ -259,6 +279,39 @@ def weighted_lists(dft, predicted, weight, new_predicted, new_weight, rng, level
     return int(np.sum(strict)), int((passed & (xi * reach <= size)).sum())
 
 
+def low_candidates() -> dict:
+    """Why the candidates predicted below the threshold were not selected in the first screen."""
+    sys.path.insert(0, str(cb.ROOT / "src"))
+    from e3sse.selection.conformal import (
+        _bh_count_with_forced,
+        orient_low_barrier_scores,
+        weighted_conformal_pvalues,
+    )
+    s, level = screen_inputs(), 0.2
+    stored = pd.read_csv(cb.RUN / "publication/derived/prospective_candidates.csv").set_index("unit_key")
+    keys = list(json.loads((cb.RUN / "density_ratio/density_ratio.json").read_text())["test_weights"])
+    m, w, w_new = len(keys), s["weight"], s["new_weight"]
+    v, v_new = orient_low_barrier_scores(s["predicted"], s["dft"], s["new_predicted"], cb.FAST_EV)
+    p = weighted_conformal_pvalues(v, w, v_new, w_new)
+    if np.abs(p - stored.conformal_p[keys].to_numpy()).max() > 1e-9:
+        raise ValueError("the stored p-values of the first screen are not reproduced")
+    below = (w[None] * (v[None] < v_new[:, None])).sum(1)
+    length = np.array([_bh_count_with_forced(np.delete(
+        (below + w_new[j] * (v_new[j] < v_new)) / (w.sum() + w_new[j]), j), level, m) for j in range(m)])
+    passed = p <= level * length / m
+    slow = s["dft"] >= cb.FAST_EV
+    flat = np.array([(1 + (slow & (s["predicted"] <= e)).sum()) / (len(w) + 1) for e in s["new_predicted"]])
+    rows = [{"unit_key": keys[j], "unit_id": stored.unit_id[keys[j]], "predicted_eV": float(s["new_predicted"][j]),
+             "weight": float(w_new[j]), "p": float(p[j]), "p_without_weights": float(flat[j]),
+             "calculated_list_length": int(length[j]), "largest_allowed_p": float(level * length[j] / m),
+             "passes_first_step": bool(passed[j])}
+            for j in np.argsort(s["new_predicted"]) if s["new_predicted"][j] < cb.FAST_EV]
+    return {"passing_first_step": int(passed.sum()),
+            "calculated_list_lengths_of_passing": [int(length[passed].min()), int(length[passed].max())],
+            "highest_prediction_passing_eV": float(s["new_predicted"][passed].max()),
+            "candidates": rows}
+
+
 def screen_ablation() -> dict:
     """The first screen again, with one element changed at a time."""
     s, rng = screen_inputs(), np.random.default_rng(0)
@@ -266,12 +319,19 @@ def screen_ablation() -> dict:
     cases = {"as run": (s["dft"], s["weight"], s["new_weight"]), "no weights": (s["dft"], flat, flat_new),
              "labels equal to predictions": (s["predicted"], s["weight"], s["new_weight"]),
              "labels equal to predictions, no weights": (s["predicted"], flat, flat_new)}
+    misleading = (s["dft"] >= cb.FAST_EV) & (s["predicted"] < cb.FAST_EV)
+    missed = (s["dft"] < cb.FAST_EV) & (s["predicted"] >= cb.FAST_EV)
+    for name, mask in (("slow but predicted fast", misleading), ("fast but predicted slow", missed)):
+        labels = np.where(mask, s["predicted"], s["dft"])
+        cases[f"relabelled: {name}"] = (labels, s["weight"], s["new_weight"])
+        cases[f"relabelled: {name}, no weights"] = (labels, flat, flat_new)
     out = {name: weighted_lists(dft, s["predicted"], w, s["new_predicted"], w_new, rng)[0]
            for name, (dft, w, w_new) in cases.items()}
-    misleading = (s["dft"] >= cb.FAST_EV) & (s["predicted"] < cb.FAST_EV)
     return {"list_length": out, "candidates_predicted_fast": int((s["new_predicted"] < cb.FAST_EV).sum()),
             "calibration_predicted_fast": int((s["predicted"] < cb.FAST_EV).sum()),
             "calibration_fast": int((s["dft"] < cb.FAST_EV).sum()), "slow_but_predicted_fast": int(misleading.sum()),
+            "fast_but_predicted_slow": int(missed.sum()),
+            "fast_but_predicted_slow_eV": [float(s["predicted"][missed].min()), float(s["predicted"][missed].max())],
             "median_predicted_eV": [float(np.median(s["predicted"])), float(np.median(s["new_predicted"]))]}
 
 
@@ -301,7 +361,7 @@ def main() -> None:
             rows += part
             cells.update(found)
         result = {"nebdft2k": first.result(), "external": external(rows, cells, pool),
-                  "first_screen": screen_ablation(),
+                  "first_screen": {**screen_ablation(), "low_candidates": low_candidates()},
                   "screen_with_perfect_predictor": [s.result() for s in screens]}
     pd.DataFrame(rows).to_csv(cb.OUT / "robustness_external_barriers.csv", index=False)
     (cb.OUT / "robustness.json").write_text(json.dumps(result, indent=2) + "\n")

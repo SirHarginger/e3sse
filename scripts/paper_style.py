@@ -6,6 +6,7 @@ from pathlib import Path
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+from matplotlib import _mathtext
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / "outputs/production/13cf34602c852a9070a7"
@@ -25,6 +26,10 @@ MODELS = {
     "SevenNet-0-11July2024": ("SevenNet-0", "#8E5BA6"),
     "SevenNet-omat": ("SevenNet-OMat", "#C0395B"),
 }
+# One marker per potential, so that lines can be told apart without colour
+MARKERS = dict(zip((name for name, _ in MODELS.values()), "osD^vP", strict=True))
+# Darker versions of the two pale colours, for text
+TEXT = {"#E08214": "#A85C00", "#7FB2E5": "#3B82C4"}
 # Journal file names; Figure_1 is drawn from Figure_1.tex
 FIGURES = {"softening": "Figure_2", "reference": "Figure_3", "barriers": "Figure_4", "transfer": "Figure_5",
            "potentials": "Figure_6", "screening": "Figure_7", "reliability": "Figure_S1",
@@ -33,6 +38,7 @@ DFT, RAW, CORRECTED, GATED, NEUTRAL = "#1A1A1A", "#D1495B", "#1F77B4", "#2A9D6F"
 
 
 def use_style() -> None:
+    _mathtext.SHRINK_FACTOR = 0.86  # sub- and superscripts of at least 6 pt
     mpl.rcParams.update({
         "font.family": "sans-serif", "font.sans-serif": ["Liberation Sans", "Nimbus Sans"],
         "mathtext.fontset": "custom", "mathtext.rm": "Liberation Sans",
