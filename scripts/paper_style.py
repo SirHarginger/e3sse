@@ -32,7 +32,8 @@ MARKERS = dict(zip((name for name, _ in MODELS.values()), "osD^vP", strict=True)
 TEXT = {"#E08214": "#A85C00", "#7FB2E5": "#3B82C4"}
 # Journal file names; Figure_1 is drawn from Figure_1.tex
 FIGURES = {"softening": "Figure_2", "reference": "Figure_3", "barriers": "Figure_4", "transfer": "Figure_5",
-           "potentials": "Figure_6", "screening": "Figure_7", "reliability": "Figure_S1",
+           "potentials": "Figure_6", "screening": "Figure_7", "candidates": "Figure_8",
+           "reliability": "Figure_S1",
            "selection": "Figure_S2", "weights": "Figure_S3"}
 DFT, RAW, CORRECTED, GATED, NEUTRAL = "#1A1A1A", "#D1495B", "#1F77B4", "#2A9D6F", "#8A8F98"
 

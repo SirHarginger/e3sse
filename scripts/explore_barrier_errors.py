@@ -13,6 +13,7 @@ from pathlib import Path
 import confirm_barrier_findings as cb
 import numpy as np
 import pandas as pd
+from check_robustness import composition
 
 
 def median_ratio(columns: dict) -> float:
@@ -20,15 +21,30 @@ def median_ratio(columns: dict) -> float:
 
 
 def by_charge_state(data: pd.DataFrame) -> dict:
-    """SevenNet-OMat error for hosts of one metal in its d0 state and below it."""
+    """SevenNet-OMat error for hosts of one metal in its d0 state and below it.
+
+    Hosts whose formal charge cannot be solved, or lies above the d0 state, are counted but not compared.
+    """
     metals = data.system.map(lambda s: sorted(set(s.split("-")) & cb.U_METALS))
     error = (data["SevenNet-OMat"] - data.dft).abs()
     out = {}
     for metal in ("V", "Cr", "Mo", "W"):
         alone = metals.map(lambda found, metal=metal: found == [metal])
-        out[metal] = {host: error[alone & (data.host == host)].round(6).tolist()
-                      for host in ("matched", "mismatched")}
+        electrons = pd.Series({i: d_electrons(composition(data.edge_id[i]), metal) for i in data.index[alone]},
+                              dtype=float).reindex(data.index)
+        reduced = alone & (data.host == "mismatched") & (electrons > 0)
+        out[metal] = {"matched": error[alone & (data.host == "matched")].round(6).tolist(),
+                      "mismatched": error[reduced].round(6).tolist(),
+                      "charge_not_solved": int((alone & (data.host == "mismatched") & ~reduced).sum())}
     return out
+
+
+def d_electrons(atoms: Counter, metal: str) -> float:
+    """Formal d count of the only U metal of a one-vacancy cell, by the balance of ``host_class``."""
+    others = [e for e in atoms if e != metal]
+    if any(e not in cb.CHARGE or e in cb.OPEN_SHELL for e in others):
+        return np.nan
+    return cb.VALENCE[metal] + (sum(cb.CHARGE[e] * atoms[e] for e in others) + 1) / atoms[metal]
 
 
 def consensus(data: pd.DataFrame) -> dict:

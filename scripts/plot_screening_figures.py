@@ -1,4 +1,4 @@
-"""Rebuild the reliability, selection, screening and weights figures."""
+"""Rebuild the reliability, selection, screening, weights and candidate figures."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path as Outline
 from matplotlib.ticker import NullFormatter
+from scipy.interpolate import PchipInterpolator
 from scipy.stats import gaussian_kde
 
 MM = 1 / 25.4
@@ -547,6 +548,45 @@ def screening() -> None:
     ps.save(fig, "screening")
 
 
+def candidates() -> None:
+    """Predicted and DFT energies on the relaxed path of each candidate that was checked."""
+    results = json.loads((ps.ROOT / "outputs/paper/candidate_dft.json").read_text())
+    done = {name: r for name, r in results.items() if isinstance(r, dict) and r["nm"] and r["sp"]}
+    fig = plt.figure(figsize=(ps.SINGLE, 65 * MM))
+    width = (74 - 10 * (len(done) - 1)) / len(done)
+    titles = {"Li2NbF6": "$\\mathbf{Li_2NbF_6}$"}
+    for i, (name, result) in enumerate(done.items()):
+        ax = axes_mm(fig, 13 + i * (width + 10), 11, width, 42)
+        profiles = ((result["predicted_profile_eV"], ps.CORRECTED, "s", 7, "SevenNet-OMat"),
+                    (result["nm"]["profile_eV"], MUTED, "o", 5, "DFT, no spin"),
+                    (result["sp"]["profile_eV"], INK, "D", 2.8, "DFT, spin-polarised"))
+        x, fine = np.linspace(0, 1, len(result["predicted_profile_eV"])), np.linspace(0, 1, 200)
+        ax.axhspan(0.4, 0.6, color="#EDEEF0", lw=0, zorder=0)
+        ax.axhline(0.5, color=ps.RAW, lw=0.9, ls=(0, (4, 3)), zorder=1)
+        for energy, colour, marker, size, label in profiles:
+            energy, computed = np.array(energy), len(energy)
+            if computed < len(x):  # half of a symmetric path was computed
+                energy = np.concatenate([energy, energy[-2::-1]])
+            energy = energy - energy.min()
+            ax.plot(fine, PchipInterpolator(x, energy)(fine), color=colour, lw=1.3, zorder=2)
+            ax.plot(x[computed:], energy[computed:], marker, ms=size, mfc="none", mec=colour, mew=0.8, zorder=3)
+            ax.plot(x[:computed], energy[:computed], marker, ms=size, color=colour, mec="white", mew=0.5, label=label, zorder=3)
+        ax.set(xlim=(-0.06, 1.06), ylim=(-0.03, 0.68), xlabel="Position along the path")
+        ax.set_xticks([0, 0.5, 1], ["0", "0.5", "1"])
+        ax.text(0.5, 0.04, titles.get(name, name), transform=ax.transAxes, ha="center", fontsize=8, fontweight="bold")
+        if i == 0:
+            ax.text(0.5, 0.59, "unclear", color=MUTED, fontsize=7, ha="center", va="top")
+            ax.text(0.5, 0.39, "fast", color=MUTED, fontsize=7, ha="center", va="top")
+            ax.text(0.5, 0.61, "slow", color=MUTED, fontsize=7, ha="center", va="bottom")
+            ax.set_ylabel("Relative energy (eV)")
+            handles, labels = ax.get_legend_handles_labels()
+            fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.54, 1.0), ncol=3, handletextpad=0.2,
+                       columnspacing=1)
+        if len(done) > 1:
+            letter(ax, "ab"[i])
+    ps.save(fig, "candidates")
+
+
 def main() -> None:
     ps.use_style()
     posthoc = json.loads(ps.POSTHOC.read_text())
@@ -554,6 +594,7 @@ def main() -> None:
     selection()
     screening()
     weights(posthoc)
+    candidates()
 
 
 if __name__ == "__main__":

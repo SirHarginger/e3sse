@@ -17,7 +17,7 @@ Mean absolute error in eV, in *matched* hosts: those where the DFT reference and
 
 - **When to trust a barrier.** In mismatched hosts (partly filled *d* shell of Co, Cr, Fe, Mn, Mo, Ni, V or W), the median error of SevenNet-OMat is 4.5 times as large (95% interval 2.9 to 7.7).
 - **How to correct it.** One constant per potential corrects softening in matched hosts. In mismatched hosts it makes the error larger.
-- **What a screen needs.** Two screens with error control selected none of 74 and none of 28 candidates. The paper traces the causes. An empty list does not mean that the candidates are poor conductors.
+- **What a screen needs.** Two screens with error control selected none of 74 and none of 28 candidates. The paper traces the causes. An empty list does not mean that the candidates are poor conductors: for Li<sub>2</sub>NbF<sub>6</sub>, the one with the strongest evidence, spin-polarised DFT on the predicted path gave 0.25 eV (0.23 eV predicted). The other low prediction (0.46 eV) gave 0.46 eV, too close to the limit of 0.5 eV to decide.
 
 ## Install
 
@@ -81,6 +81,7 @@ python scripts/explore_barrier_errors.py $EXTERNAL
 python scripts/check_robustness.py $RESULTS
 python scripts/screen_matched_candidates.py
 python scripts/compare_selection_rules.py
+python scripts/check_candidate_barriers.py analyse
 
 diff -r outputs/paper outputs/paper_reference    # no output means identical to the published results
 ```
@@ -92,7 +93,7 @@ Other versions of NumPy or pandas can change the last digits.
 ```bash
 python scripts/plot_barrier_figures.py           # Figures 2 and 4
 python scripts/plot_followup_figures.py          # Figures 3, 5 and 6
-python scripts/plot_screening_figures.py         # Figures 7 and S1 to S3
+python scripts/plot_screening_figures.py         # Figures 7, 8 and S1 to S3
 python scripts/build_visualizer.py               # optional video; needs Chrome, Node 22 and ffmpeg
 ```
 
@@ -100,7 +101,7 @@ Figure 1 is a drawing and contains no data.
 
 | Result in the paper | File in `outputs/paper/` |
 |---|---|
-| Constants; tests H1 and H2 (Tables 1 and 2) | `followup_develop.json`, `followup_nebdft2k.json` |
+| Constants; tests H1 and H2 (Tables 2 and 3) | `followup_develop.json`, `followup_nebdft2k.json` |
 | Test H3 on independent data | `followup_external.json` |
 | Force scale and first screen | `posthoc_results.json`, `followup_pruning.json` |
 | Tables S3 and S4 | `tables/selection.tex`, `tables/barriers.tex` |
@@ -108,6 +109,7 @@ Figure 1 is a drawing and contains no data.
 | Robustness, 32 potentials, limits of the low candidates | `robustness.json` |
 | Second screen, Table S8 | `matched_screen.json`, `matched_screen.csv` |
 | Why the first screen was empty; selection rules on known barriers, Tables S6 and S7 | `selection_rules.json` |
+| DFT check of two candidates, Figure 8 | `candidate_dft.json` |
 
 ## Repeat the model calculations
 
