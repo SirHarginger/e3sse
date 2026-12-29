@@ -162,64 +162,29 @@ function opening(t) {
   faded(ramp(t, 1.3, 0.7), () => { text("Six pretrained interatomic potentials,", 114, 700, 35, SOFT); text("tested against density functional theory (DFT)", 114, 746, 35, SOFT); });
 }
 function hop(t) {
-  heading("To hop, a lithium ion must climb an energy barrier", `A real hop in ${FORMULA} (${D.hop.id}), computed with DFT`, t);
-  const u = ramp(t, 1.6, 4.2), top = peak(D.hop.dft);
-  faded(ramp(t, 0.1, 0.8), () => crystal(465, 578, 34, swing(t + 7), 0.2, u));
-  faded(ramp(t, 0.6, 0.6), energyAxes);
+  heading("Six pretrained models, one lithium hop", `A real hop in ${FORMULA} (${D.hop.id}): three models get close, three make the hill too low`, t);
+  const u = ramp(t, 0.8, 2.6), later = t > 3.6 ? 0.5 + 0.5 * Math.cos((t - 3.6) * 0.9) : u, top = peak(D.hop.dft), at = py(curve(D.hop.dft, u));
+  faded(ramp(t, 0.1, 0.6), () => crystal(465, 578, 34, swing(t + 7), 0.2, later));
+  faded(ramp(t, 0.3, 0.5), energyAxes);
+  faded(ramp(t, 2.2, 0.4) * (1 - ramp(t, 3.7, 0.5)), () => { arrow(px(0.5), py(0), px(0.5), py(top) + 14, LI, 6, 20); text("barrier", px(0.5) + 16, py(0.06), 27, SOFT); });
   profile(D.hop.dft, u, INK, 6);
-  if (t > 1.4) { dot(px(u), py(curve(D.hop.dft, u)), 21, "#fff"); ball(px(u), py(curve(D.hop.dft, u)), 18, LI); }
-  faded(ramp(t, 6, 0.7), () => {
-    line([[px(0.5), py(top)], [px(1.09), py(top)]], INK, 2, [4, 8]);
-    arrow(px(1.07), py(0), px(1.07), py(top), LI, 7, 22);
-    text(`${top.toFixed(2)} eV`, px(1.11), py(top / 2) - 4, 46, INK, { weight: 900 });
-    text("barrier", px(1.11), py(top / 2) + 34, 30, SOFT);
+  faded(ramp(t, 0.6, 0.3) * (1 - ramp(t, 3.5, 0.4)), () => { dot(px(u), at, 21, "#fff"); ball(px(u), at, 18, LI); });
+  const order = MODELS.map((m) => [m, peak(D.hop.models[m])]).sort((a, b) => b[1] - a[1]), row = (i) => 352 + i * 74;
+  faded(ramp(t, 3.2, 0.4), () => { dot(1560, row(0) - 9, 10, INK); text("DFT", 1580, row(0), 28, INK, { weight: 700 }); text("barrier (eV)", 1870, row(0) - 52, 24, SOFT, { align: "right" }); text(top.toFixed(2), 1870, row(0), 30, INK, { weight: 900, align: "right" }); });
+  order.forEach(([m, e], i) => {
+    const start = 3.7 + i * 0.45, soft = D.soft.includes(m), y = row(i + 1) + (soft ? 34 : 0);
+    profile(D.hop.models[m], ramp(t, start, 0.8), D.colours[m], 5);
+    faded(ramp(t, start + 0.3, 0.4), () => { dot(1560, y - 9, 10, D.colours[m]); text(m, 1580, y, 27, INK, { weight: 700 }); text(e.toFixed(2), 1870, y, 30, soft ? BAD : INK, { weight: 900, align: "right" }); });
   });
-  faded(ramp(t, 0.8, 0.6), () => {
+  faded(ramp(t, 6.8, 0.5), () => { line([[1558, row(3) + 29], [1874, row(3) + 29]], LINE, 2); text("too low", 1870, row(6) + 84, 28, BAD, { weight: 700, align: "right" }); });
+  faded(ramp(t, 0.6, 0.5), () => {
     ball(142, 992, 14, LI); text("hopping Li", 166, 1001, 25, SOFT); ball(322, 992, 11, "#F6BE73"); text("other Li", 344, 1001, 25, SOFT);
     ball(470, 992, 9, "#79B8A0"); text("F", 490, 1001, 25, SOFT); box(532, 979, 26, 26, 4, "#A9C6DF"); text("Zr with its F neighbours", 570, 1001, 25, SOFT);
   });
 }
-function models(t) {
-  heading("Six pretrained models predict the same hop", "Three get close. Three make the hill too low.", t);
-  faded(ramp(t, 0, 0.5), () => crystal(465, 578, 34, swing(t + 16.5), 0.2, 0.5 - 0.5 * Math.cos(t * 0.9 + 3.14)));
-  faded(ramp(t, 0, 0.5), energyAxes);
-  profile(D.hop.dft, ramp(t, 0, 0.5) > 0.5 ? 1 : 0, INK, 6);
-  const order = MODELS.map((m) => [m, peak(D.hop.models[m])]).sort((a, b) => b[1] - a[1]);
-  const row = (i) => 352 + i * 74;
-  faded(ramp(t, 0.3, 0.5), () => { dot(1560, row(0) - 9, 10, INK); text("DFT", 1580, row(0), 28, INK, { weight: 700 }); text("barrier (eV)", 1870, row(0) - 52, 24, SOFT, { align: "right" }); text(peak(D.hop.dft).toFixed(2), 1870, row(0), 30, INK, { weight: 900, align: "right" }); });
-  order.forEach(([m, e], i) => {
-    const start = 0.9 + i * 0.75, soft = D.soft.includes(m), y = row(i + 1) + (soft ? 34 : 0);
-    profile(D.hop.models[m], ramp(t, start, 1), D.colours[m], 5);
-    faded(ramp(t, start + 0.6, 0.5), () => { dot(1560, y - 9, 10, D.colours[m]); text(m, 1580, y, 27, INK, { weight: 700 }); text(e.toFixed(2), 1870, y, 30, soft ? BAD : INK, { weight: 900, align: "right" }); });
-  });
-  faded(ramp(t, 6.4, 0.6), () => { line([[1558, row(3) + 29], [1874, row(3) + 29]], LINE, 2); text("too low", 1870, row(6) + 84, 28, BAD, { weight: 700, align: "right" }); });
-}
-function softness(t) {
-  heading("Softening: the model pulls too weakly", "Force scale s = model force ÷ DFT force. Each dot is one training hop without transition metals.", t);
-  const x0 = 460, unit = 760, X = (s) => x0 + s * unit, row = (i) => 322 + i * 104;
-  faded(ramp(t, 0.3, 0.5), () => {
-    line([[X(0), 262], [X(0), 905]], INK, 2.5); line([[X(1), 262], [X(1), 905]], INK, 3, [10, 9]);
-    text("s = 1: same as DFT", X(1), 245, 27, INK, { weight: 700, align: "center" });
-    [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5].forEach((s) => text(String(s), X(s), 942, 25, SOFT, { align: "center" }));
-  });
-  MODELS.forEach((m, i) => {
-    const start = 0.7 + i * 0.45, colour = D.colours[m], y = row(i), values = D.scales[m];
-    const middle = [...values].sort((a, b) => a - b), median = (middle[middle.length / 2 - 1] + middle[middle.length / 2]) / 2;
-    faded(ramp(t, start, 0.5), () => text(m, x0 - 30, y + 10, 31, INK, { weight: 700, align: "right" }));
-    values.forEach((s, j) => { if (s > 1.62 || s < 0) return; const a = ramp(t, start + 0.7 * noise(j, 3), 0.6); faded(a * 0.55, () => dot(X(s), y - 60 * (1 - a) + (noise(j, 7) + noise(j, 9) - 1) * 34, 5, colour)); });
-    const grow = ramp(t, start + 1.2, 0.9);
-    if (grow > 0) { arrow(X(0), y, X(median * grow), y, "#fff", 17, 40); arrow(X(0), y, X(median * grow) - 3, y, colour, 10, 32); }
-    faded(ramp(t, start + 1.8, 0.4), () => {
-      const isSoft = D.soft.includes(m); text(median.toFixed(2), 1700, y + 14, 44, isSoft ? BAD : INK, { weight: 900, align: "right" });
-      text(isSoft ? "soft" : median > 1.02 ? "a bit stiff" : "close", 1722, y + 11, 28, isSoft ? BAD : SOFT);
-    });
-  });
-  const out = MODELS.reduce((n, m) => n + D.scales[m].filter((s) => s > 1.62 || s < 0).length, 0);
-  note(`Arrows and numbers are medians over ${D.scales.CHGNet.length} hops per model.${out ? ` ${out} dots lie outside the axis.` : ""}`, t, 5);
-}
 function trust(t) {
-  heading("But first ask: can this material be compared at all?", "The most accurate model, SevenNet-OMat, on held-out hops in two kinds of host material", t);
-  const size = 500, y = 385, sets = [["matched", 190, BLUE, "Matched host", 0.6], ["mismatched", 930, "#D9642B", "Mismatched host", 4.2]];
+  heading("First ask: can this material be compared at all?", "The most accurate model, SevenNet-OMat, on held-out hops in two kinds of host material", t);
+  const size = 500, y = 385, sets = [["matched", 190, BLUE, "Matched host", 0.4], ["mismatched", 930, "#D9642B", "Mismatched host", 1.7]];
   sets.forEach(([key, x, colour, title, start], k) => {
     const S = D.hosts[key];
     faded(ramp(t, start, 0.6), () => {
@@ -232,72 +197,49 @@ function trust(t) {
       const a = ramp(t, start + 0.7 + 1.1 * noise(i, k + 2), 0.7), gx = x + root(d) * size, gy = y + size - root(S.ml[i]) * size;
       faded(a, () => dot(gx, mix(gy - 90, gy, a), 8.5, tint(colour, 0.8), "#fff", 1.6));
     });
-    faded(ramp(t, start + 2.4, 0.6), () => { text(`${S.median.toFixed(2)} eV`, x + size - 24, y + size - 70, 60, colour, { weight: 900, align: "right" }); text("median error", x + size - 24, y + size - 30, 27, INK, { align: "right" }); });
+    faded(ramp(t, start + 2.1, 0.5), () => { text(`${S.median.toFixed(2)} eV`, x + size - 24, y + size - 70, 60, colour, { weight: 900, align: "right" }); text("median error", x + size - 24, y + size - 30, 27, INK, { align: "right" }); });
   });
-  faded(ramp(t, 7.6, 0.7), () => { text(`${D.ratio.toFixed(1)}×`, 1690, 590, 100, "#D9642B", { weight: 900, align: "center" }); text("the error.", 1690, 642, 33, INK, { align: "center" }); text("Not softening:", 1690, 712, 33, INK, { weight: 700, align: "center" }); text("do not correct it.", 1690, 754, 33, INK, { align: "center" }); });
+  faded(ramp(t, 4.6, 0.6), () => { text(`${D.ratio.toFixed(1)}×`, 1690, 590, 100, "#D9642B", { weight: 900, align: "center" }); text("the error.", 1690, 642, 33, INK, { align: "center" }); text("Not softening:", 1690, 712, 33, INK, { weight: 700, align: "center" }); text("do not correct it.", 1690, 754, 33, INK, { align: "center" }); });
   const lost = Object.values(D.hosts).reduce((n, S) => n + S.dft.filter((d, i) => Math.max(d, S.ml[i]) > TOP).length, 0);
-  note(`${D.hosts.matched.dft.length} matched and ${D.hosts.mismatched.dft.length} mismatched hops; square-root axes${lost ? `; ${lost} mismatched hop lies outside` : ""}.`, t, 7.6);
-}
-function corrected(set, top, verdicts, t) {
-  const size = 450;
-  D.soft.forEach((m, k) => {
-    const x = 180 + k * 580, y = 318, S = set[m], colour = D.colours[m], start = 2.2 + k * 0.5, u = ramp(t, start, 2);
-    faded(ramp(t, 0.4 + 0.2 * k, 0.6), () => {
-      parity(x, y, size, k === 0, top);
-      parts([[m, INK, 900]], x, y - 28, 32);
-      faded(ramp(t, start - 0.5, 0.5), () => text(`× ${S.k.toFixed(2)}`, x + size, y - 28, 38, m === "M3GNet-MatPES" ? "#4A8CCB" : colour, { weight: 900, align: "right" }));
-      S.dft.forEach((d, i) => { const gx = x + root(d, top) * size; dot(gx, y + size - root(mix(S.raw[i], S.raw[i] * S.k, u), top) * size, 8, tint(colour, 0.85), "#fff", 1.5); });
-      const now = mix(S.before, S.after, u);
-      text("mean error", x + size - 18, y + size - 84, 25, INK, { align: "right" });
-      text(`${now.toFixed(3)} eV`, x + size - 18, y + size - 32, 50, INK, { weight: 900, align: "right" });
-    });
-    faded(ramp(t, start + 2.1, 0.5), () => verdicts(m, S, x + size / 2, y + size + 124));
-  });
+  note(`${D.hosts.matched.dft.length} matched and ${D.hosts.mismatched.dft.length} mismatched hops; square-root axes${lost ? `; ${lost} mismatched hop lies outside` : ""}.`, t, 4.6);
 }
 function correct(t) {
-  heading("Then fix softening with one constant per model", `Fitted once on training and validation hops, tested on ${D.test.CHGNet.dft.length} held-out hops in matched hosts`, t);
-  corrected(D.test, TOP, (m, S, x, y) => pill(`error down ${Math.round(100 * (1 - S.after / S.before))}%`, x, y, GOOD), t);
-}
-function transfer(t) {
-  heading("The same constants, on another group's DFT data", `No refitting: ${D.external.CHGNet.dft.length} lithium paths from chemical systems the constants never saw`, t);
-  const label = { CHGNet: ["clear gain", GOOD], "M3GNet-MP": ["gain, weaker evidence", "#B06A00"], "M3GNet-MatPES": ["not conclusive", SOFT] };
-  corrected(D.external, 2, (m, S, x, y) => pill(`down ${Math.round(100 * (1 - S.after / S.before))}%: ${label[m][0]}`, x, y, label[m][1]), t);
+  const size = 450, y = 318, paths = D.external.CHGNet.dft.length, fall = (S) => Math.round(100 * (1 - S.after / S.before));
+  const label = { CHGNet: ["clear gain", GOOD], "M3GNet-MP": ["weaker evidence", "#B06A00"], "M3GNet-MatPES": ["not conclusive", SOFT] };
+  heading("Then fix a soft model with one constant", `Fitted once. Plots: ${D.test.CHGNet.dft.length} held-out hops in matched hosts. Then ${paths} paths from another group, without refitting.`, t);
+  D.soft.forEach((m, k) => {
+    const x = 180 + k * 580, S = D.test[m], colour = D.colours[m], start = 1.4 + k * 0.3, u = ramp(t, start, 1.6);
+    faded(ramp(t, 0.3 + 0.15 * k, 0.5), () => {
+      parity(x, y, size, k === 0);
+      text(m, x, y - 28, 32, INK, { weight: 900 });
+      faded(ramp(t, start - 0.4, 0.4), () => text(`× ${S.k.toFixed(2)}`, x + size, y - 28, 38, m === "M3GNet-MatPES" ? "#4A8CCB" : colour, { weight: 900, align: "right" }));
+      S.dft.forEach((d, i) => dot(x + root(d) * size, y + size - root(mix(S.raw[i], S.raw[i] * S.k, u)) * size, 8, tint(colour, 0.85), "#fff", 1.5));
+      text("mean error", x + size - 18, y + size - 84, 25, INK, { align: "right" });
+      text(`${mix(S.before, S.after, u).toFixed(3)} eV`, x + size - 18, y + size - 32, 50, INK, { weight: 900, align: "right" });
+    });
+    faded(ramp(t, start + 1.6, 0.4), () => pill(`held-out hops: error down ${fall(S)}%`, x + size / 2, y + size + 124, GOOD));
+    faded(ramp(t, 4.4 + 0.4 * k, 0.5), () => pill(`other group: down ${fall(D.external[m])}%, ${label[m][0]}`, x + size / 2, y + size + 184, label[m][1]));
+  });
 }
 function screen(t) {
   heading("Even a careful screen can come back empty", "Each dot is one candidate chemical system, screened with SevenNet-OMat for fast hops", t);
   const F = D.funnel, columns = 20, gap = 45, x0 = 150, y0 = 262, order = [...Array(F[0]).keys()].sort((a, b) => noise(a, 5) - noise(b, 5));
-  const when = [0.4, 2.2, 4.2, 6.2, 8.2], colours = ["#8E5BA6", BLUE, GOOD, LI, BAD];
+  const when = [0.2, 1.1, 2.0, 2.9, 3.8], colours = ["#8E5BA6", BLUE, GOOD, LI, BAD];
   const labels = ["candidate systems", "covered by the reference data", "migration path converged", "left to test, after setting aside 18", "selected at a 20% false-discovery limit"];
   order.forEach((slot, rank) => {
-    const x = x0 + (slot % columns) * gap, y = y0 + Math.floor(slot / columns) * 38, stage = F.findIndex((n) => rank >= n);
-    const appear = ramp(t, 0.3 + 0.8 * noise(slot, 4), 0.5), gone = stage > 0 ? ramp(t, when[stage] + 0.7 * noise(slot, 6), 0.7) : 0;
-    let colour = colours[0]; for (let s = 1; s < 4; s += 1) if (t > when[s] + 1 && rank < F[s]) colour = colours[s];
+    const x = x0 + (slot % columns) * gap, y = y0 + Math.floor(slot / columns) * 34, stage = F.findIndex((n) => rank >= n);
+    const appear = ramp(t, 0.1 + 0.4 * noise(slot, 4), 0.4), gone = stage > 0 ? ramp(t, when[stage] + 0.4 * noise(slot, 6), 0.5) : 0;
+    let colour = colours[0]; for (let s = 1; s < 4; s += 1) if (t > when[s] + 0.7 && rank < F[s]) colour = colours[s];
     faded(appear, () => { dot(x, y, 6, LINE); faded(1 - gone, () => dot(x, y + 46 * gone ** 2, 14, colour)); });
   });
-  F.forEach((n, i) => faded(ramp(t, when[i] + (i ? 0.5 : 0), 0.6), () => {
+  F.forEach((n, i) => faded(ramp(t, when[i] + (i ? 0.3 : 0), 0.5), () => {
     const y = 330 + i * 138; text(String(n), 1290, y, 84, colours[i], { weight: 900, align: "right" }); text(labels[i], 1322, y - 12, 30, INK, { weight: i === 4 ? 700 : 400 });
   }));
-  note("Which dot leaves at each step is illustrative; the counts are the results.", t, 2.2);
-}
-function simulate(t) {
-  heading("So simulate the screen before you run it", "Chance of getting any candidate back when the predictor is perfect", t);
-  const x0 = 260, y0 = 850, w = 980, h = 540, shifts = [...new Set(D.simulation.map((s) => s[1]))], sizes = [...new Set(D.simulation.map((s) => s[0]))];
-  const X = (i) => x0 + 70 + (i * (w - 140)) / (shifts.length - 1), Y = (p) => y0 - p * h, colours = [BAD, "#E08A00", GOOD];
-  faded(ramp(t, 0.3, 0.5), () => {
-    line([[x0, y0 - h - 12], [x0, y0], [X(3) + 22, y0]], INK, 2.5);
-    [0, 0.25, 0.5, 0.75, 1].forEach((p) => { text(`${p * 100}%`, x0 - 18, Y(p) + 9, 26, SOFT, { align: "right" }); if (p) line([[x0 + 3, Y(p)], [X(3) + 22, Y(p)]], LINE, 1.2); });
-    ["identical", "mild", "moderate", "strong"].forEach((s, i) => text(s, X(i) - (i === 3 ? 14 : 0), y0 + 42, 28, INK, { align: "center" }));
-    text("difference between candidates and calibration materials", x0 + w / 2, y0 + 88, 28, SOFT, { align: "center" });
+  faded(ramp(t, 5, 0.6), () => {
+    text("Why none? Mainly, the screen had too few known barriers to compare with.", 112, 954, 34, INK, { weight: 700 });
+    text("A second screen, of 28 candidates in matched hosts, was also empty.", 112, 998, 30, INK);
   });
-  sizes.slice().reverse().forEach((n, k) => {
-    const colour = colours[sizes.indexOf(n)], start = 1 + k * 1.3, u = ramp(t, start, 1.2), P = D.simulation.filter((s) => s[0] === n).map((s, i) => [X(i), Y(s[2])]);
-    c.save(); c.beginPath(); c.rect(x0 - 10, y0 - h - 40, 10 + (w + 30) * u, h + 80); c.clip(); line(P, colour, 7); P.forEach(([x, y]) => dot(x, y, 12, colour, "#fff", 3)); c.restore();
-    faded(ramp(t, start + 1, 0.5), () => { const [, y] = P[P.length - 1]; const shift = n === 54 ? 32 : n === 200 ? -18 : 12;
-      text(`${Math.round(D.simulation.filter((s) => s[0] === n).pop()[2] * 100)}%`, X(3) + 34, y + shift, 40, colour, { weight: 900 });
-      text(`with ${n.toLocaleString("en-US")} known barriers`, X(3) + 130, y + shift, 31, colour, { weight: 700 }); });
-  });
-  faded(ramp(t, 5.2, 0.6), () => { ["Three reasons for the empty list:", "1. some known barriers misled the test", "2. the rule was strict: 54 barriers,", "    strong difference", "3. only 7 of 74 looked fast"].forEach((s, i) => text(s, 1290, 262 + i * 44, i ? 30 : 34, INK, { weight: i ? 400 : 700 })); ["A second screen, of 28 candidates in", "matched hosts, avoided 1 and 2.", "It was also empty."].forEach((s, i) => text(s, 1290, 612 + i * 42, 30, INK)); });
-  note("Simulated with 45% fast candidates and the strict pruning rule of the study, at a 20% false-discovery limit.", t, 5.2);
+  faded(ramp(t, 1.1, 0.6), () => text("Which dot leaves at each step is illustrative; the counts are the results.", 112, 1040, 23, SOFT));
 }
 function verify(t) {
   heading("Were the lowest predictions right? We asked DFT", "The two candidates in matched hosts that SevenNet-OMat predicted below 0.5 eV", t);
@@ -306,7 +248,7 @@ function verify(t) {
   const verdict = { fast: ["fast on this path", GOOD], unclear: ["too close to 0.5 eV to decide", SOFT], slow: ["slow on this path", BAD] };
   faded(ramp(t, 0.4, 0.5), () => [["SevenNet-OMat", model, 230], ["DFT with spin", INK, 500], ["DFT without spin", grey, 750]].forEach(([s, colour, x]) => { dot(x, 248, 11, colour); text(s, x + 22, 258, 28, INK); }));
   D.candidates.forEach((C, k) => {
-    const x = 230 + k * 860, start = 0.9 + k * 3.6, X = (u) => x + 24 + u * (w - 48);
+    const x = 230 + k * 860, start = 0.6 + k * 0.9, X = (u) => x + 24 + u * (w - 48);
     const draw = (values, from, colour, width) => { const upto = ramp(t, start + from, 1.1); if (upto <= 0) return;
       line(Array.from({ length: 121 }, (_, i) => (i / 120) * upto).map((u) => [X(u), Y(curve(values, u))]), colour, width);
       values.forEach((e, i) => { const u = i / (values.length - 1); if (u <= upto + 1e-9) dot(X(u), Y(e), width * 1.5, colour, "#fff", 2); }); };
@@ -324,7 +266,7 @@ function verify(t) {
     faded(ramp(t, start + 2.2, 0.5), () => parts([["DFT ", SOFT], [`${peak(C.sp).toFixed(2)} eV`, INK, 900]], x + 340, Y(0) + 104, 34));
     faded(ramp(t, start + 2.7, 0.5), () => { const [s, colour] = verdict[C.decision]; pill(s, x + w / 2, Y(0) + 162, colour); });
   });
-  note("DFT energies on the predicted path, not a full DFT path search. No screen selected them, and one low barrier does not prove fast conduction.", t, 7.4);
+  note("DFT energies on the predicted path, not a full DFT path search. No screen selected them, and one low barrier does not prove fast conduction.", t, 4.4);
 }
 function recipe(t) {
   heading("Three steps to a barrier you can use", "What this study recommends before trusting a pretrained model", t);
@@ -332,7 +274,7 @@ function recipe(t) {
     [BLUE, "2", "Correct only softening", ["If the model is too soft and the", "host is matched, multiply barriers", "by one constant, fitted once", "to known barriers."]],
     ["#8E5BA6", "3", "Simulate the screen", ["Test it first with a perfect", "predictor and consistent barriers.", "If the list is empty, check the", "lowest prediction with DFT."]]];
   cards.forEach(([colour, n, title, lines], i) => {
-    const x = 110 + i * 580, a = ramp(t, 0.6 + i * 1.1, 0.7);
+    const x = 110 + i * 580, a = ramp(t, 0.3 + i * 0.6, 0.6);
     faded(a, () => {
       const y = 262 + 30 * (1 - a); box(x, y, 540, 500, 18, tint(colour, 0.1)); dot(x + 62, y + 66, 32, colour); text(n, x + 62, y + 79, 38, "#fff", { weight: 900, align: "center" });
       text(title, x + 36, y + 312, 37, INK, { weight: 900 }); lines.forEach((s, k) => text(s, x + 36, y + 360 + k * 37, 28, SOFT));
@@ -343,14 +285,14 @@ function recipe(t) {
       c.restore();
     });
   });
-  faded(ramp(t, 4.4, 0.8), () => {
+  faded(ramp(t, 2.4, 0.6), () => {
     text("Diagnosing and correcting errors in lithium migration barriers from pretrained interatomic potentials", 110, 850, 34, INK, { weight: 700 });
     text("B. A. Boafo, E. A. Tsiwah, J. O. Darko, D. A. Boadu, D. N. Ampong, B. B. Djaba", 110, 900, 29, SOFT);
     text("Kwame Nkrumah University of Science and Technology and University of Mines and Technology, Ghana", 110, 942, 29, SOFT);
   });
 }
 
-const SCENES = [[opening, 5.5], [hop, 9.5], [models, 9.5], [softness, 10], [trust, 12.5], [correct, 9], [transfer, 9.5], [screen, 12.5], [simulate, 10.5], [verify, 11.5], [recipe, 11.5]];
+const SCENES = [[opening, 4], [hop, 10], [trust, 9], [correct, 9], [screen, 9], [verify, 9], [recipe, 8]];
 window.duration = SCENES.reduce((sum, [, d]) => sum + d, 0);
 window.starts = SCENES.map((_, i) => SCENES.slice(0, i).reduce((sum, [, d]) => sum + d, 0));
 window.frame = (time, type) => {

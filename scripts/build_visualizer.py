@@ -105,15 +105,6 @@ def hop_data(hop: str) -> dict:
             "models": curves, "crystal": crystal(images)}
 
 
-def scales() -> dict:
-    table = pd.read_csv(ps.STUDY1 / "derived/study1_softening_estimates.csv", low_memory=False)
-    table = table[(table.kind == "target_hop") & (table.scope == "material")
-                  & (table.estimator_kind == "primary") & (table.component_set == "all")
-                  & (table.population == "primary")].dropna(subset=["s_hat"])
-    return {name: table[table.model == key].s_hat.round(4).tolist()
-            for key, (name, _) in ps.MODELS.items()}
-
-
 def correction(frame: pd.DataFrame, stored: dict, constants: dict) -> dict:
     out = {}
     for name in cb.SOFT:
@@ -165,18 +156,16 @@ def collect() -> dict:
     funnel = funnel.set_index("gate")["count"]
     manifest = json.loads((cb.RUN / "development_population/population_manifest.json").read_text())
     candidates = sum(unit["side"] == "Q" for unit in manifest["units"])
-    simulation = [[s["calibration"], s["shift"], s["deterministic_nonempty"]]
-                  for s in results("pruning")["settings"]]
     return {
         "colours": COLOURS, "soft": cb.SOFT, "hop": hop_data(typical_hop(matched)),
-        "scales": scales(), "hosts": hosts,
+        "hosts": hosts,
         "ratio": test["primary"]["H1_class_ratio"]["estimate"],
         "test": correction(matched, test["secondary"]["constant_beats_raw"], develop["constants"]),
         "external": correction(paths, stored, develop["constants"]),
         "funnel": [candidates, int(funnel["gate1"]),
                    int(funnel["ml_neb_converged"]), int(funnel["wcs_run"]),
                    int(funnel["selected"])],
-        "simulation": simulation, "candidates": dft_check(),
+        "candidates": dft_check(),
     }
 
 
